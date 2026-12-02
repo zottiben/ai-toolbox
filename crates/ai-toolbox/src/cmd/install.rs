@@ -143,7 +143,7 @@ fn report_next_steps(harnesses: &[Harness], plan: &Plan) {
 ///
 /// Not a file plan: Pi owns its own install, so this drives `pi install` and then checks
 /// that both halves actually landed.
-pub fn pi_init() -> anyhow::Result<()> {
+pub fn pi_init(dry_run: bool) -> anyhow::Result<()> {
     let machine = Machine::read();
     if machine.pi_mcp == PiMcp::Native {
         out::ok("Pi has built-in MCP. No adapter installation is required; it remains optional.");
@@ -162,6 +162,14 @@ pub fn pi_init() -> anyhow::Result<()> {
     // Never repair an intentional disable or ambiguous resource filter by installing
     // another backend behind the operator's back.
     ai_toolbox_core::mcp::Context::storage().detected(None)?;
+    if dry_run {
+        out::info(&format!(
+            "--dry-run: would install {} globally (pi install npm:{}).",
+            paths::PI_MCP_PACKAGE,
+            paths::PI_MCP_PACKAGE
+        ));
+        return Ok(());
+    }
     out::info(&format!(
         "Installing {} globally (pi install npm:{})...",
         paths::PI_MCP_PACKAGE,

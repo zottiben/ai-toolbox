@@ -51,7 +51,7 @@ fn run() -> anyhow::Result<()> {
     match &cli.command {
         Command::List => return cmd::list::run(&catalogue, cli.json),
         Command::Rules { names } => return cmd::rules::run(&catalogue, names),
-        Command::PiInit => return cmd::install::pi_init(),
+        Command::PiInit => return cmd::install::pi_init(options.dry_run),
         Command::Projects { action } => return projects(&cli, &catalogue, action),
         Command::Ui { port, no_open } => {
             return cmd::ui::run(catalogue.root.clone(), *port, !no_open)
