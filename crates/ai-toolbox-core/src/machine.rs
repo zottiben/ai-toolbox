@@ -108,27 +108,43 @@ fn pi_mcp(home: &Path, agent_dir: &Path, native: Option<semver::Version>) -> PiM
 /// Inspect an installed npm package through PATH, without executing Pi or loading extensions.
 pub(crate) fn native_pi_version() -> Option<semver::Version> {
     let path = std::env::var_os("PATH")?;
-    for directory in std::env::split_paths(&path) {
-        let Ok(binary) = directory.join("pi").canonicalize() else {
-            continue;
-        };
-        for ancestor in binary.ancestors().skip(1).take(3) {
-            let Ok(text) = std::fs::read_to_string(ancestor.join("package.json")) else {
-                continue;
-            };
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-                continue;
-            };
-            if value["name"] == "@earendil-works/pi-coding-agent"
-                || value["name"] == "@mariozechner/pi-coding-agent"
+    std::env::split_paths(&path)
+        .filter_map(|directory| directory.join("pi").canonicalize().ok())
+        .find_map(|binary| pi_version(&binary))
+}
+
+/// The version of the Pi package behind `binary`. npm links the binary from inside the
+/// package, so the package is a few directories up. Pi's own installer puts a launcher
+/// at `<agent dir>/bin/pi` instead, which runs the release named in
+/// `<agent dir>/install/current-version` and has no package above it.
+fn pi_version(binary: &Path) -> Option<semver::Version> {
+    let managed = binary.parent().and_then(Path::parent).and_then(|agent| {
+        let version = std::fs::read_to_string(agent.join("install/current-version")).ok()?;
+        Some(
+            agent
+                .join("install/releases")
+                .join(version.trim())
+                .join("node_modules/@earendil-works/pi-coding-agent"),
+        )
+    });
+    binary
+        .ancestors()
+        .skip(1)
+        .take(3)
+        .map(Path::to_path_buf)
+        .chain(managed)
+        .find_map(|dir| {
+            let text = std::fs::read_to_string(dir.join("package.json")).ok()?;
+            let value = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+            if value["name"] != "@earendil-works/pi-coding-agent"
+                && value["name"] != "@mariozechner/pi-coding-agent"
             {
-                return value["version"]
-                    .as_str()
-                    .and_then(|v| semver::Version::parse(v).ok());
+                return None;
             }
-        }
-    }
-    None
+            value["version"]
+                .as_str()
+                .and_then(|v| semver::Version::parse(v).ok())
+        })
 }
 
 #[cfg(test)]
@@ -179,6 +195,55 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pi_mcp(home.path(), &agent, None), PiMcp::Ready);
+    }
+
+    fn package(dir: &Path, version: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(
+            dir.join("package.json"),
+            format!(r#"{{"name":"@earendil-works/pi-coding-agent","version":"{version}"}}"#),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn pi_is_found_where_npm_installs_it() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root
+            .path()
+            .join("lib/node_modules/@earendil-works/pi-coding-agent");
+        package(&dir, "1.6.1");
+        std::fs::create_dir_all(dir.join("dist")).unwrap();
+        std::fs::write(dir.join("dist/cli.js"), "").unwrap();
+        assert_eq!(
+            pi_version(&dir.join("dist/cli.js")),
+            Some(semver::Version::new(1, 6, 1))
+        );
+    }
+
+    #[test]
+    fn pi_is_found_where_its_own_installer_puts_it() {
+        let agent = tempfile::tempdir().unwrap();
+        let launcher = agent.path().join("bin/pi");
+        std::fs::create_dir_all(launcher.parent().unwrap()).unwrap();
+        std::fs::write(&launcher, "#!/bin/sh\n").unwrap();
+        assert_eq!(pi_version(&launcher), None);
+
+        std::fs::create_dir_all(agent.path().join("install")).unwrap();
+        std::fs::write(agent.path().join("install/current-version"), "1.7.0\n").unwrap();
+        package(
+            &agent
+                .path()
+                .join("install/releases/1.6.1/node_modules/@earendil-works/pi-coding-agent"),
+            "1.6.1",
+        );
+        package(
+            &agent
+                .path()
+                .join("install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent"),
+            "1.7.0",
+        );
+        assert_eq!(pi_version(&launcher), Some(semver::Version::new(1, 7, 0)));
     }
 
     #[test]
