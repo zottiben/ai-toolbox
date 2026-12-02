@@ -50,6 +50,9 @@ jobs:
       - name: Cross-vendor review helper
         run: node --test skills/cross-vendor-review/tests/*.test.mjs
 
+      - name: Pi extension
+        run: node --test pi/*.test.ts
+
       - name: Frontend types and tests
         run: npx tsc --noEmit && npm test
         working-directory: ui

@@ -1,7 +1,8 @@
 //! The once-per-machine facts, which are not properties of any repo.
 //!
-//! Two things live at this level: whether each harness has the always-on charter in its
-//! global config, and whether Pi can speak MCP at all. Both are reported per repo in the
+//! Three things live at this level: whether each harness has the always-on charter in its
+//! global config, whether Pi can speak MCP at all, and whether Pi has the extension that
+//! holds local models to the usual checks. All three are reported per repo in the
 //! CLI's status output, which makes them easy to mistake for repo state - they are not,
 //! and fixing them in one repo fixes them everywhere.
 
@@ -19,6 +20,9 @@ pub struct Machine {
     pub pi_agent_dir: PathBuf,
     pub charters: Vec<Charter>,
     pub pi_mcp: PiMcp,
+    pub pi_extension: PiExtension,
+    /// Whether ai-local's own Pi extension is installed beside ours.
+    pub ailocal_pi_extension: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -41,6 +45,20 @@ pub enum PiMcp {
     NoPi,
 }
 
+/// What is at Pi's `extensions/ai-toolbox.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case", tag = "state")]
+pub enum PiExtension {
+    /// A link, as `ai-toolbox pi-init` makes, to wherever it points.
+    Linked { target: PathBuf, resolves: bool },
+    /// Nothing. `ai-toolbox pi-init` links it.
+    Missing,
+    /// A file of that name that is not a link, so somebody else's: left alone.
+    Foreign,
+    /// No Pi here, so the question does not arise.
+    NoPi,
+}
+
 impl Machine {
     pub fn read() -> Machine {
         let home = home();
@@ -58,6 +76,11 @@ impl Machine {
                 })
                 .collect(),
             pi_mcp: pi_mcp(&home, &pi_agent_dir, native_pi_version()),
+            pi_extension: pi_extension(&home, &pi_agent_dir),
+            ailocal_pi_extension: std::fs::symlink_metadata(
+                pi_agent_dir.join(crate::paths::AILOCAL_PI_EXTENSION),
+            )
+            .is_ok(),
             home,
             pi_agent_dir,
         }
@@ -102,6 +125,19 @@ fn pi_mcp(home: &Path, agent_dir: &Path, native: Option<semver::Version>) -> PiM
         Ok(context) if context.backend == crate::mcp::Backend::Adapter => PiMcp::Ready,
         Ok(_) if native.is_some_and(|v| v >= semver::Version::new(0, 99, 0)) => PiMcp::Native,
         _ => PiMcp::Missing,
+    }
+}
+
+fn pi_extension(home: &Path, agent_dir: &Path) -> PiExtension {
+    let link = agent_dir.join(crate::paths::PI_EXTENSION_LINK);
+    match std::fs::symlink_metadata(&link) {
+        Ok(meta) if meta.file_type().is_symlink() => PiExtension::Linked {
+            target: std::fs::read_link(&link).unwrap_or_default(),
+            resolves: link.is_file(),
+        },
+        Ok(_) => PiExtension::Foreign,
+        Err(_) if !home.join(".pi").is_dir() && !agent_dir.is_dir() => PiExtension::NoPi,
+        Err(_) => PiExtension::Missing,
     }
 }
 
@@ -195,6 +231,40 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pi_mcp(home.path(), &agent, None), PiMcp::Ready);
+    }
+
+    #[test]
+    fn the_pi_extension_is_ours_only_as_a_link() {
+        let home = tempfile::tempdir().unwrap();
+        let agent = home.path().join(".pi/agent");
+        assert_eq!(pi_extension(home.path(), &agent), PiExtension::NoPi);
+
+        std::fs::create_dir_all(agent.join("extensions")).unwrap();
+        assert_eq!(pi_extension(home.path(), &agent), PiExtension::Missing);
+
+        let link = agent.join(paths::PI_EXTENSION_LINK);
+        let source = home.path().join("clone").join(paths::PI_EXTENSION);
+        std::os::unix::fs::symlink(&source, &link).unwrap();
+        assert_eq!(
+            pi_extension(home.path(), &agent),
+            PiExtension::Linked {
+                target: source.clone(),
+                resolves: false
+            }
+        );
+        std::fs::create_dir_all(source.parent().unwrap()).unwrap();
+        std::fs::write(&source, "// the extension\n").unwrap();
+        assert_eq!(
+            pi_extension(home.path(), &agent),
+            PiExtension::Linked {
+                target: source,
+                resolves: true
+            }
+        );
+
+        std::fs::remove_file(&link).unwrap();
+        std::fs::write(&link, "// someone's own\n").unwrap();
+        assert_eq!(pi_extension(home.path(), &agent), PiExtension::Foreign);
     }
 
     fn package(dir: &Path, version: &str) {

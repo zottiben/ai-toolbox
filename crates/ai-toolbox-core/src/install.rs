@@ -664,6 +664,41 @@ pub fn base_charter(
     Ok(())
 }
 
+/// Link Pi's extension for local models, under `agent_dir`, to the catalogue's copy. Once
+/// per machine, not per repo.
+///
+/// A link rather than a copy, so updating the catalogue updates the extension and there
+/// is no second copy to drift. A file of that name that is not a link is somebody's own
+/// extension, and is left alone.
+pub fn pi_extension(plan: &mut Plan, catalogue: &Catalogue, agent_dir: &Path) -> Result<()> {
+    let source = catalogue.root.join(paths::PI_EXTENSION);
+    if !source.is_file() {
+        return Err(Error::Catalogue(format!(
+            "{} is not in this clone",
+            paths::PI_EXTENSION
+        )));
+    }
+    let home = machine::home();
+    let link = agent_dir.join(paths::PI_EXTENSION_LINK);
+    if std::fs::symlink_metadata(&link).is_ok_and(|meta| !meta.file_type().is_symlink()) {
+        plan.warnings.push(format!(
+            "{} is not a link, so it is somebody's own extension - left alone. Move it aside and run this again to install ai-toolbox's.",
+            display_home(&link, &home)
+        ));
+        return Ok(());
+    }
+    plan.push(Action::symlink(
+        &link,
+        source.to_string_lossy(),
+        format!(
+            "link  {}  ->  {}",
+            display_home(&link, &home),
+            display_home(&source, &home)
+        ),
+    )?);
+    Ok(())
+}
+
 /// Drop the `.env` launcher on its own, for a hand-written server that needs it.
 pub fn with_dotenv(plan: &mut Plan, repo: &Path, catalogue: &Catalogue) -> Result<()> {
     let helper = catalogue

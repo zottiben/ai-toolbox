@@ -6,7 +6,7 @@
 
 use ai_toolbox_core::classify::{Kind, Origin};
 use ai_toolbox_core::inventory::SkillsLink;
-use ai_toolbox_core::machine::PiMcp;
+use ai_toolbox_core::machine::{PiExtension, PiMcp};
 use ai_toolbox_core::{paths, Catalogue, Machine, Survey};
 
 use crate::out;
@@ -68,6 +68,7 @@ pub fn run(
 
     println!("\n{}", out::bold("Pi"));
     out::field("client", &pi_client(machine.pi_mcp));
+    out::field("extension", &pi_extension(&machine.pi_extension));
     out::field("AGENTS.md", &native_or_none(inventory.agents_md));
     out::field("skills", &format!("{} (native)", paths::AGENTS_SKILLS));
     out::field("mcp", &pi_mcp_line(survey));
@@ -135,6 +136,28 @@ fn pi_client(state: PiMcp) -> String {
         PiMcp::Ready => format!("{} (global)", paths::PI_MCP_PACKAGE),
         PiMcp::Missing => out::yellow("not installed - run: ai-toolbox pi-init"),
         PiMcp::NoPi => out::dim("pi is not on this machine"),
+    }
+}
+
+fn pi_extension(state: &PiExtension) -> String {
+    match state {
+        PiExtension::Linked {
+            target,
+            resolves: true,
+        } => format!("local-model checks -> {}", target.display()),
+        PiExtension::Linked {
+            target,
+            resolves: false,
+        } => out::red(&format!(
+            "-> {} (dangling - run: ai-toolbox pi-init)",
+            target.display()
+        )),
+        PiExtension::Missing => out::yellow("none - run: ai-toolbox pi-init"),
+        PiExtension::Foreign => out::yellow(&format!(
+            "{} is somebody's own - left alone",
+            paths::PI_EXTENSION_LINK
+        )),
+        PiExtension::NoPi => out::dim("pi is not on this machine"),
     }
 }
 

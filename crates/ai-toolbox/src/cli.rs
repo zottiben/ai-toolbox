@@ -123,7 +123,8 @@ pub enum Command {
     },
     /// Drop the .env launcher some presets shell out to.
     WithDotenv,
-    /// Check native Pi MCP support, or install the adapter for older Pi.
+    /// Set Pi up once per machine: MCP (the adapter for older Pi), and the extension that
+    /// holds local models to the usual checks.
     PiInit,
 
     /// Update ai-toolbox itself to the latest stable release.

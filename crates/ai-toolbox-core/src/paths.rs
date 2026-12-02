@@ -56,3 +56,14 @@ pub fn is_os_noise(name: &str) -> bool {
 /// there; older Pi needs it for any MCP at all. It is installed once per machine rather
 /// than per repo, and once installed it replaces the built-in MCP in sessions.
 pub const PI_MCP_PACKAGE: &str = "pi-mcp-adapter";
+
+/// Pi's extension for local models, in the catalogue.
+pub const PI_EXTENSION: &str = "pi/ai-toolbox.ts";
+
+/// Where Pi finds that extension, under its agent directory. A link to the catalogue's
+/// copy, so updating the catalogue updates the extension.
+pub const PI_EXTENSION_LINK: &str = "extensions/ai-toolbox.ts";
+
+/// ai-local's own extension for its models, under Pi's agent directory. It does what
+/// ours does for `llama.cpp` models, so with both installed every check runs twice.
+pub const AILOCAL_PI_EXTENSION: &str = "extensions/ailocal.ts";

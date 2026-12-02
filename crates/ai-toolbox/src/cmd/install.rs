@@ -5,9 +5,10 @@
 //! `--json` output and the follow-up advice are written once rather than eight times.
 
 use ai_toolbox_core::action;
-use ai_toolbox_core::install::Plan;
+use ai_toolbox_core::install::{self, Plan};
 use ai_toolbox_core::machine::PiMcp;
 use ai_toolbox_core::secrets::Source;
+use ai_toolbox_core::Catalogue;
 use ai_toolbox_core::{paths, Harness, Machine};
 
 use crate::out;
@@ -139,11 +140,27 @@ fn report_next_steps(harnesses: &[Harness], plan: &Plan) {
     }
 }
 
-/// `ai-toolbox pi-init` - the once-per-machine Pi MCP setup.
-///
-/// Not a file plan: Pi owns its own install, so this drives `pi install` and then checks
-/// that both halves actually landed.
-pub fn pi_init(dry_run: bool) -> anyhow::Result<()> {
+/// `ai-toolbox pi-init` - the once-per-machine Pi setup: MCP, then the extension that
+/// holds local models to the usual checks.
+pub fn pi_init(catalogue: &Catalogue, options: Options) -> anyhow::Result<()> {
+    pi_mcp_client(options.dry_run)?;
+
+    let machine = Machine::read();
+    let mut plan = Plan::default();
+    install::pi_extension(&mut plan, catalogue, &machine.pi_agent_dir)?;
+    run(&plan, &[Harness::Pi], options)?;
+    if machine.ailocal_pi_extension {
+        out::warn(&format!(
+            "ai-local's own extension is in {} too, so a local model's checks run twice. 'ailocal config agent-rules off' removes it, but with it ai-local's lessons and the rules its gateway gives other harnesses.",
+            machine.pi_agent_dir.join(paths::AILOCAL_PI_EXTENSION).display()
+        ));
+    }
+    Ok(())
+}
+
+/// Pi's MCP client. Not a file plan: Pi owns its own install, so this drives
+/// `pi install` and then checks that both halves actually landed.
+fn pi_mcp_client(dry_run: bool) -> anyhow::Result<()> {
     let machine = Machine::read();
     if machine.pi_mcp == PiMcp::Native {
         out::ok("Pi has built-in MCP. No adapter installation is required; it remains optional.");

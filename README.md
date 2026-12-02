@@ -65,6 +65,7 @@ ai-toolbox/
     jev-agents/ typesafe-ai/ (vendored) cli/
   mcp/                 # capability layer — registry, template, presets/ (ready configs)
   hooks/               # functional guardrails — shell hooks that ENFORCE the AGENTS.md rules
+  pi/                  # Pi's extension that holds local models to the checks a frontier model runs unasked
   background/          # recurring/unattended automation — /loop & /goal guide, babysit-pr, GH Action
   examples/            # real AGENTS.md packs (a SaaS + a Unity game) — proof the format works
 ```
@@ -83,9 +84,9 @@ curl -fsSL https://zottiben.github.io/ai-toolbox/install.sh | sh
 That is it. It puts the binary on your `PATH`, installs `ai-toolbox.app` on macOS, and
 clones the catalogue to `~/.ai-toolbox/clone` — where a `git pull`, or a hook of your
 own dropped in, changes what the tool offers with no re-install. The other two
-once-per-machine jobs —
+once-per-machine jobs -
 `ai-toolbox base-charter` (the always-on charter into each harness's global config) and
-`ai-toolbox pi-init` (Pi's MCP client package, which its core doesn't ship) — are
+`ai-toolbox pi-init` (MCP for older Pi, and the checks for local models in Pi) - are
 offered by the board, or you can run them directly.
 
 **Start here.** Open the board:
@@ -244,7 +245,7 @@ older installation that does not have it yet, re-run the one-line installer once
 | `ai-toolbox skill <name...> [--user]` | Install skill(s) into `.agents/skills/` and link `.claude/skills` at it (add `--user` for the `~/` equivalents, `--no-symlink` to copy instead). A group name like `cli` installs each child. |
 | `ai-toolbox rules <stack...>` | **Print** rule snippets to inline into `AGENTS.md` (nothing is written). |
 | `ai-toolbox with-dotenv` | Drop the `.env` loader into `.agents/mcp/`. |
-| `ai-toolbox pi-init` | Install `pi-mcp-adapter` globally — Pi's MCP client, which its core does not ship (once per machine). |
+| `ai-toolbox pi-init` | Set Pi up once per machine: install `pi-mcp-adapter` where Pi has no built-in MCP, and link the [extension for local models](#local-models-in-pi) into `~/.pi/agent/extensions/`. |
 | `ai-toolbox base-charter` | Append the always-on charter to each detected harness's global config — `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.pi/agent/AGENTS.md` (once per machine). |
 | `ai-toolbox --help` | The full list. |
 
@@ -463,6 +464,31 @@ block is opt-in (drop it where it doesn't apply); `protect-generated.sh` reads
 `GENERATED_GLOBS` (pipe-separated regex) to override its defaults. **Safety:** hooks
 run arbitrary shell with your permissions on every matching action — read a script
 before enabling it, and keep them fast (they're in the critical path).
+
+### Local models in Pi
+
+A frontier model runs the project's formatter and tests before it pushes, and reads
+JSON with `jq`, without being told. A local model mostly does not. `pi/ai-toolbox.ts`
+is a Pi extension that holds a local model to those checks, and that does nothing at
+all for any other model. `ai-toolbox pi-init` links it into `~/.pi/agent/extensions/`
+from the catalogue, so whatever updates the catalogue updates the extension too.
+
+For a local model it:
+
+- holds a `git push` once while files have changed since the tests last passed (a
+  linter or a build alone does not count), and says how to go on;
+- holds Python over JSON once per command while `jq` is installed;
+- gives a prompt that ends with untested changes one more turn to run the checks;
+- runs its shell commands with git's editors set, because Pi's shell has no terminal
+  and an editor git opens would wait forever;
+- adds the checks a frontier model runs unasked to its system prompt.
+
+Every hold fires once and can be passed by sending the same call again, so a project
+with no tests is never stuck. A model is **local** when Pi's own `llama.cpp` provider
+serves it, wherever that server runs, or when its `baseUrl` is this machine, a private
+network or a `.local` name. LM Studio and Ollama count under any provider name. A
+provider Pi ships is never local, even behind a proxy on `localhost`. To turn it off,
+delete the link.
 
 ## MCP
 
