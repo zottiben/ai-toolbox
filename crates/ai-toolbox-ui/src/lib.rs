@@ -15,6 +15,7 @@ mod error;
 mod events;
 mod mcp;
 mod read;
+mod setup;
 mod state;
 mod update;
 mod write;
@@ -97,6 +98,7 @@ impl Server {
             .merge(events::routes())
             .merge(update::routes())
             .merge(mcp::routes())
+            .merge(setup::routes())
             .route_layer(axum::middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_token,

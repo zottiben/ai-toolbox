@@ -28,6 +28,8 @@ pub struct AppState {
     /// Serialise updates across tabs and remember completion until this process exits.
     pub(crate) update: Arc<Mutex<Option<ai_toolbox_core::update::Updated>>>,
     pub(crate) mcp_context: ai_toolbox_core::mcp::Context,
+    /// Held while this machine is being set up, so two tabs cannot do it at once.
+    pub(crate) setting_up: Arc<Mutex<()>>,
 }
 
 /// What the board is told. Deliberately thin: the client refetches, so the message only
@@ -68,6 +70,7 @@ impl AppState {
             watched: Arc::new(Mutex::new(HashMap::new())),
             update: Arc::new(Mutex::new(None)),
             mcp_context: context,
+            setting_up: Arc::new(Mutex::new(())),
         }
     }
 
@@ -76,6 +79,13 @@ impl AppState {
         repo: &std::path::Path,
     ) -> Result<ai_toolbox_core::mcp::Context> {
         Ok(self.mcp_context.for_project(repo)?)
+    }
+
+    pub(crate) fn host(&self) -> ai_toolbox_core::setup::Host {
+        ai_toolbox_core::setup::Host::at(
+            self.mcp_context.home.clone(),
+            self.mcp_context.agent_dir.clone(),
+        )
     }
 
     pub fn token(&self) -> &str {

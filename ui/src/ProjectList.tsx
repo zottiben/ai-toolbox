@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { api } from "./api";
+import { machineLabel, machineTone } from "./Machine";
 import { Update } from "./Update";
 import {
   basename,
@@ -10,13 +11,16 @@ import {
   stateTone,
   tilde,
 } from "./format";
-import type { State, Summary } from "./types";
+import type { MachineSetup, State, Summary } from "./types";
 
 interface Props {
   summaries: Summary[];
   selected: number | null;
   onSelect: (id: number) => void;
   onScanned: () => void;
+  setup: MachineSetup | null;
+  machineOpen: boolean;
+  onMachine: () => void;
 }
 
 const FILTERS: { key: State | "all"; label: string }[] = [
@@ -27,7 +31,15 @@ const FILTERS: { key: State | "all"; label: string }[] = [
   { key: "unconfigured", label: "Not set up" },
 ];
 
-export function ProjectList({ summaries, selected, onSelect, onScanned }: Props) {
+export function ProjectList({
+  summaries,
+  selected,
+  onSelect,
+  onScanned,
+  setup,
+  machineOpen,
+  onMachine,
+}: Props) {
   const [filter, setFilter] = useState<State | "all">("all");
   const [scanning, setScanning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -68,6 +80,14 @@ export function ProjectList({ summaries, selected, onSelect, onScanned }: Props)
           {scanning ? "Scanning…" : "Scan"}
         </button>
       </header>
+
+      <div className="machine-entry">
+        <button className={machineOpen ? "project on" : "project"} onClick={onMachine}>
+          <span className="name">This machine</span>
+          {setup && <span className={`badge ${machineTone(setup)}`}>{machineLabel(setup)}</span>}
+          <span className="meta">Pi, its MCP servers and skills</span>
+        </button>
+      </div>
 
       <nav className="filters">
         {FILTERS.map(({ key, label }) => (
