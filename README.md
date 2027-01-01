@@ -14,7 +14,7 @@ minutes, and never let the tooling get in the model's way. It is not a framework
 and it does not think it knows better than you.
 
 **Contents:** [The 7 laws](#the-7-laws-how-we-keep-this-from-rotting)
-· [Layout](#repository-layout) · [Quick start](#quick-start) · [The CLI](#the-ai-toolbox-cli)
+· [Layout](#repository-layout) · [Quick start](#quick-start) · [Setting up a machine](#setting-up-a-machine) · [The CLI](#the-ai-toolbox-cli)
 · [Knowledge files](#knowledge-files-agentsmd--claudemd--rulesmd) · [Templates](#templates)
 · [Starters](#starters) · [Skills](#skills) · [Hooks](#hooks) · [MCP](#mcp)
 · [Background automation](#background-automation) · [Examples](#examples)
@@ -60,6 +60,7 @@ ai-toolbox/
     base-charter.md      # universal norms — the one always-on artifact
     rules/               # rule snippets by stack (unity, go, react, expo, supabase, bun, …)
     agents/              # generic agent starters + an authoring template
+  setup/               # what a machine gets: base.json, plus one file per profile
   skills/              # the tooling (portable playbooks + thin harness adapters)
     init/ capture/ lint/ agile-plan/ pre-pr/ audit/ babysit-pr/ screen-record-demo/
     jev-agents/ typesafe-ai/ (vendored) cli/
@@ -83,11 +84,11 @@ curl -fsSL https://zottiben.github.io/ai-toolbox/install.sh | sh
 ```
 That is it. It puts the binary on your `PATH`, installs `ai-toolbox.app` on macOS, and
 clones the catalogue to `~/.ai-toolbox/clone` — where a `git pull`, or a hook of your
-own dropped in, changes what the tool offers with no re-install. The other two
-once-per-machine jobs -
-`ai-toolbox base-charter` (the always-on charter into each harness's global config) and
-`ai-toolbox pi-init` (MCP for older Pi, and the checks for local models in Pi) - are
-offered by the board, or you can run them directly.
+own dropped in, changes what the tool offers with no re-install.
+
+If you use Pi, set the machine itself up next, from **This machine** on the board or with
+`ai-toolbox setup`. See [Setting up a machine](#setting-up-a-machine). For Claude Code and
+Codex, `ai-toolbox base-charter` puts the always-on charter into each one's global config.
 
 **Start here.** Open the board:
 ```bash
@@ -129,6 +130,51 @@ the repo (or add `--repo <path>`):
 | A greenfield design guide | `cp -r templates/design <repo>/design/` and fill the skeletons | [Templates](#templates) |
 
 Start small: an `AGENTS.md` + `ai-toolbox hooks` already puts you ahead.
+
+## Setting up a machine
+
+Everything else here configures a repo. `ai-toolbox setup` configures your own Pi: its
+settings, packages, user-level MCP servers, global instructions and skills, and the
+[checks for local models](#local-models-in-pi).
+
+```bash
+ai-toolbox setup                            # guided, five steps, asks before it writes
+ai-toolbox setup --profile work --yes       # the same without questions, for a script
+ai-toolbox setup status                     # every item, and what would change
+```
+
+The board has the same steps under **This machine**.
+
+**Profiles.** Every machine gets `setup/base.json`. Any other file in `setup/` is a
+profile a machine can add, for what only that kind of machine needs - `work` holds the
+ClickUp, Datadog, Figma and Herd servers. The choice is remembered, and leaving a profile
+takes its items away again.
+
+**What it will not do.** It remembers what it installed, in `~/.ai-toolbox/setup.json`,
+so it can tell these apart:
+
+| On this machine | What setup does |
+|---|---|
+| what it installed, unchanged | updates it when the catalogue moves on, removes it when its profile goes |
+| something you edited | keeps yours, and shows both |
+| something you removed | leaves it out |
+| something it did not install | leaves it, and offers to remove it if it belongs to a profile you do not use |
+
+Settings merge value by value, so adding a model to `compaction` does not make the whole
+of `compaction` yours. To change one of these decisions, pick the item in the guided
+steps, or pass its id to `--accept` or `--skip`. Everything replaced or removed is copied
+to `~/.ai-toolbox/backups/` first.
+
+**The other way.** `ai-toolbox setup save`, or **Save from this machine** on the board,
+lists what this machine has and the catalogue does not. `ai-toolbox setup save mcp:name
+--to work` writes it into the catalogue for you to read, commit and push, and makes the
+profile if there is none of that name. **This repo is public, so the setup holds nothing private.**
+Save refuses literal credentials and paths in a home directory, but it cannot recognise
+everything that should stay private, so read the diff. Rules for one employer or one repo
+belong in that repo's `AGENTS.md`.
+
+**Left to other tools.** `aip setup` installs the `ai-planner` skill and rules, and
+file-sql's own installer adds its skill. A copy here would only drift from them.
 
 ## What lands in your repo
 
@@ -230,6 +276,7 @@ older installation that does not have it yet, re-run the one-line installer once
 | Command | Does |
 |---|---|
 | `ai-toolbox ui` | **The board.** Every repo on this machine in one window: what each has installed, what is broken, what its worktrees are missing, and a catalogue you can click. Every button shows the file changes before it makes them. |
+| `ai-toolbox setup [--profile <name>]` | Set up Pi on this machine, guided: settings, packages, MCP servers, instructions and skills. `status` shows every item; `save` puts something from this machine into the catalogue. See [Setting up a machine](#setting-up-a-machine). |
 | `ai-toolbox update [--check]` | Check for and install the latest stable ai-toolbox release. No repo required; `--check` and `--dry-run` write nothing. Also available in the board's sidebar. |
 | `ai-toolbox projects` | The same list in the terminal. `projects scan` finds the repos under `~/src`; `projects forget` drops one without touching its files. |
 | `ai-toolbox doctor [--fix]` | What is wrong here, named by consequence rather than symptom. `--fix` repairs what it safely can and never touches a local edit. |
@@ -257,7 +304,8 @@ present. Every command is idempotent — hooks dedupe, MCP servers overwrite by 
 `base-charter` is marker-guarded. `--dry-run` shows the plan and writes nothing, and
 `--json` gives the same answer machine-readably. It writes only the target
 repo's `.claude/` + `.mcp.json` and/or `.codex/` + `.agents/skills/` (and the global
-charter file for `base-charter`); self-update instead replaces the application and
+charter file for `base-charter`); `setup` writes only Pi's own configuration and
+`~/.agents/skills/`, and self-update instead replaces the application and
 refreshes its managed catalogue. It never writes a real secret. What it *can't* do
 for you: export MCP secrets, complete OAuth (`/mcp` / `codex mcp login`), restart the
 harness — it prints those follow-ups after an install.
@@ -362,6 +410,10 @@ Each becomes a `/slash-command` and is auto-selected by its `description`.
 | `screen-record-demo` | record a short demo of a running web UI — drives the page over CDP with a synthetic cursor, captures the viewport (agent browsers are headless, so `screencapture` sees nothing), converts to mp4 without ffmpeg, verifies the file actually captured |
 | `jev-agents` | build agents and harnesses on Jev, TypeSafe's System One model - model routers, tool-call gates, autonomous decision loops, RAG passage filters. Carries the verified request/response contract (`reference.md`) and four worked shapes (`recipes.md`) so the integration isn't invented |
 | `typesafe-ai` | TypeSafe's **official** skill, vendored verbatim from [typesafe-ai/skills](https://github.com/typesafe-ai/skills) (MIT). Covers the API surface and the live cookbook index; pairs with `jev-agents`, which covers the architecture on top. See `skills/typesafe-ai/UPSTREAM.md` for the pinned commit and the refresh command - never hand-edit the vendored files |
+| `feature-demos` | plan, record and deliver a short, verified demo of a finished feature |
+| `find-skills` | find an installable skill for a task. Vercel's own, vendored verbatim from [vercel-labs/skills](https://github.com/vercel-labs/skills) (MIT) - see `skills/find-skills/UPSTREAM.md`, and never hand-edit it |
+| `morgo-cs-tropes` | review a diff for code smells and design pitfalls, with evidence, and leave justified patterns alone |
+| `repair-pi-extension-compatibility-warnings` | repair Pi's extension, MCP and duplicate-skill warnings without hiding them |
 | `cli/*` | CLI-wrapper skills — `fly`, `gh`, `supabase`, `eas`, `aws` |
 
 `SKILL.md` (`name` + `description` frontmatter) is a **cross-agent standard** — the
@@ -470,8 +522,10 @@ before enabling it, and keep them fast (they're in the critical path).
 A frontier model runs the project's formatter and tests before it pushes, and reads
 JSON with `jq`, without being told. A local model mostly does not. `pi/ai-toolbox.ts`
 is a Pi extension that holds a local model to those checks, and that does nothing at
-all for any other model. `ai-toolbox pi-init` links it into `~/.pi/agent/extensions/`
-from the catalogue, so whatever updates the catalogue updates the extension too.
+all for any other model. `ai-toolbox setup` links it into `~/.pi/agent/extensions/`
+from the catalogue, so whatever updates the catalogue updates the extension too, and
+`ai-toolbox pi-init` does only that part. ai-local writes its own version for the models
+it serves, so setup leaves this one out where ai-local's is present.
 
 For a local model it:
 
@@ -555,6 +609,12 @@ you to `/mcp`:
 | `mobile` | `mobile-next/mobile-mcp` (`@mobilenext/mobile-mcp`) | none | drive an Android emulator **or** iOS simulator (also real devices) — screenshot, tap, type, swipe, inspect UI; the mobile "see it actually work" | Node ≥ 22; Android needs Platform Tools + SDK, iOS needs Xcode (macOS); telemetry disabled in preset |
 | `clickup` | official ClickUp (remote) | OAuth via `/mcp` | pull ticket/task context, update status | install only where ClickUp is the planning source of truth |
 | `figma` | official Figma (remote) | OAuth via `/mcp` | pull design context; create/edit Figma content on supported plans | Starter/View seats get 6 read tool calls/month; higher seats use API-style rate limits |
+| `datadog` | official Datadog (remote) | OAuth via `/mcp` | logs, traces, monitors and incidents | install only where Datadog is in use |
+| `herd` | Laravel Herd (stdio) | none | local sites, PHP versions and services | needs Herd, which is macOS and Windows only |
+| `ai-planner` | `aip serve` (stdio) | none | build plans kept in a database rather than in files | needs `aip` |
+| `file-sql` | `file-sql serve` (stdio) | none | find code by lexical and structural search | needs `file-sql` |
+| `skelly` | `skelly mcp` (stdio) | none | read and answer Skelly review comments | needs Skelly |
+| `excel` | `@negokaz/excel-mcp-server` | none | read and write `.xlsx` files | reads pages of 4,000 cells |
 | `figma-framelink` | `GLips/Figma-Context-MCP` (stdio) | `FIGMA_API_KEY` | API-key fallback for design context | distinct server name, so it can coexist with official `figma` |
 | `expo` | official Expo (remote) | OAuth via `/mcp` | EAS build triage, TestFlight crash/review, RN DevTools | covers much of an "App Store Connect" need |
 | `sentry` | official Sentry (remote) | OAuth via `/mcp` | crash RCA (Seer) in-editor | stdio alt: `npx @sentry/mcp-server` |

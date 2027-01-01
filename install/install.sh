@@ -304,6 +304,7 @@ fi
 cat <<EOF
 
 Done. Next:
+  ai-toolbox setup                   # set up Pi on this machine
   ai-toolbox ui                      # the board: every repo on this machine
   cd <your repo> && ai-toolbox init  # detect the stack and set the repo up
   ai-toolbox doctor                  # what is broken here, and --fix to repair it
