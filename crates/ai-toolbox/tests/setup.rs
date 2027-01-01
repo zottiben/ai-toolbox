@@ -95,6 +95,17 @@ fn a_profile_is_remembered_and_leaving_it_takes_its_servers_away() {
 }
 
 #[test]
+fn a_new_machine_gets_the_checks_for_local_models() {
+    let home = machine();
+    ok(setup(&home, &["--yes"]));
+    let link = home.path().join(".pi/agent/extensions/ai-toolbox.ts");
+    assert_eq!(
+        link.canonicalize().unwrap(),
+        testing::catalogue_root().join("pi/ai-toolbox.ts")
+    );
+}
+
+#[test]
 fn looking_writes_nothing() {
     let home = machine();
     let shown = ok(setup(&home, &["--dry-run"]));

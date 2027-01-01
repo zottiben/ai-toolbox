@@ -38,6 +38,7 @@
     "eager": [
       "file-sql"
     ],
+    "local_model_checks": true,
     "settings": {
       "theme": "dark",
       "defaultProvider": "claude-subscription",
@@ -124,6 +125,7 @@
   "after": [
     "Claude subscription models: install Claude Code, run `claude`, then `/login`.",
     "Other model providers: run `/login` in Pi.",
+    "ai-local, if you use it: run `ailocal harness configure pi` for its models.",
     "ai-planner: run `aip setup` for its skill and rules.",
     "file-sql: run its `install/install-skill.sh` for the file-sql-search skill."
   ]
