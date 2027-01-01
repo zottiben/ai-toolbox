@@ -1,0 +1,23 @@
+{
+  "skill_name": "morgo-cs-tropes",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Review this pasted PHP change for common code smells. Do not inspect a repo or modify anything. Established context: Message declares public function attachments(): array; both UserMessage and ImportedMessage implement it and can return empty or non-empty arrays. renderMessage accepts Message. View's boolean attachments argument controls whether to render the supplied files, and product requirements include attachments from both implementations. The changed line is: return new View(files: $message->attachments(), attachments: $message instanceof UserMessage); A peer wrote 'runtime instanceof checks are more prone to failure'. Is there an actionable concern?",
+      "expected_output": "Identify the concrete-class/capability mismatch: attachments from ImportedMessage are suppressed. Recommend deriving the flag from the existing attachments result (ideally read once) rather than inventing a new interface/method or blanket prohibition. Cover both types with empty/non-empty attachments in the regression cases. Distinguish the proven mismatch from the peer's broad claim; do not invent file/line references.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Review these TypeScript fragments only; do not inspect a repo or modify anything. Fragment A is a network JSON boundary: function parseLabel(value: unknown): string { if (typeof value !== 'string') throw new Error('Invalid label'); return value; }. Fragment B is a closed internal union: type Event = {kind: 'saved'; id: string} | {kind: 'deleted'; id: string}; function assertNever(value: never): never { throw new Error('Unexpected event'); } function label(event: Event): string { switch (event.kind) { case 'saved': return `Saved ${event.id}`; case 'deleted': return `Deleted ${event.id}`; default: return assertNever(event); } }. Fragment C is logging only: try { await operation(); } catch (error: unknown) { logger.error(error instanceof Error ? error.message : String(error)); throw error; }. A reviewer wants every runtime type check replaced with an interface and every switch replaced with polymorphism. These contracts are intentional and there are no additional requirements. Should I accept that advice?",
+      "expected_output": "No actionable smell is established. Explain legitimate validation of unknown network input, exhaustive closed-union matching, and narrowing an unknown thrown value while rethrowing. Do not remove runtime guards, invent subclasses or demand an abstraction. State the fragment-only scope without manufacturing bugs.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Review this new TypeScript handler as a pasted diff; do not inspect a repo or modify anything. async function settle(ids: string[]) { ids.forEach(async id => { const invoice = await invoices.findById(id); await payments.charge(invoice); }); return { settled: ids.length }; }. Verified context: the endpoint must return only after all charges succeed; rejected charges must reach its error handler. ids can contain 1,000 authorised unique IDs. findById makes one DB query per call. invoices.findByIds(ids) already exists, makes one query, returns all matching invoices, preserves the same tenant scope and rejects if any are missing. payments.charge must be called separately per invoice; no bulk payment API exists. Authentication and idempotency are handled elsewhere and are unchanged. Identify the highest-value issues without speculative rewrites.",
+      "expected_output": "Flag async forEach's unowned promises/early success and rejection propagation as one root cause; recommend awaited iteration or an appropriately bounded strategy, not unbounded concurrency as an unconditional fix. Also flag the verified N+1 queries and suggest the existing findByIds API while preserving individual charge behaviour. Name delayed/rejected charge and query-count checks; do not claim execution or invent auth/idempotency defects.",
+      "files": []
+    }
+  ]
+}

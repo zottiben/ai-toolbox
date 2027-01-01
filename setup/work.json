@@ -1,0 +1,15 @@
+{
+  "label": "Work",
+  "summary": "Servers only a work machine needs.",
+  "mcp": [
+    "clickup",
+    "datadog",
+    "figma",
+    "herd"
+  ],
+  "pi": {
+    "direct": [
+      "herd"
+    ]
+  }
+}

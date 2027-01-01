@@ -1,0 +1,33 @@
+---
+name: "repair-pi-extension-compatibility-warnings"
+description: "Repair Pi extension, MCP configuration and duplicate-skill warnings without hiding diagnostics or losing user data."
+version: 7
+created: "2026-10-01"
+updated: "2026-10-02"
+---
+## When to Use
+Use whenever the user asks to repair Pi harness warnings at startup or /reload, including skill conflicts/collisions, skipped MCP servers, ignored adapter settings, excessive direct tools, or bundled host-package warnings. An upgrade is not required. Diagnose against the currently installed Pi and adapter versions; repair the underlying configuration rather than suppressing warnings. This is a user-level workflow available across projects; scope each repair to the affected configuration and preserve unrelated worktrees, credentials, permissions and memory data.
+## Procedure
+1. Read the installed Pi and adapter docs and migration code. Inspect versions and active configuration; ownership rules differ between releases. Reproduce the reported diagnostics before changes using a no-model regression test kept outside application repos. Inspect worktree-local configs, but do not overwrite another active session's concurrent repairs or intentionally different settings.
+2. Back up affected config files and manifests. For host-package warnings, check upstream before choosing an upgrade. If a local repair is necessary, use a documented source outside managed node_modules, declare host imports as '*' peers, and install only non-peer runtime dependencies. Preserve unrelated extension data.
+3. For Pi 0.99+/1.0 with adapter 5, keep valid command/url server definitions in mcp.json. Move adapter-only directTools/lifecycle and partial per-server overrides to the same scope's mcp-adapter.json, merging existing imports/settings. Remove obsolete transport fields. Native exposure/toolExposure are another supported way to express compatible tool exposure.
+4. Load the effective merged config and cached metadata; use resolveDirectTools/getLargeDirectToolsAdvisory to measure actual tool counts. Restore intended proxy-only overrides rather than disabling warnOnLargeDirectTools. Compare connection/auth/security definitions before and after without printing credentials: JSON-normalise both sides because TOML imports can have null-prototype objects, and assert a boolean isDeepStrictEqual result rather than asserting whole secret-bearing objects (failure diffs dump credentials). Keep effective-config snapshots in private backup directories.
+5. For duplicate skills, compare contents and preserve both files. A project .pi/settings.json skill exclusion can disable an identical project copy while leaving the global copy available. Verify DefaultResourceLoader diagnostics and test global discovery from an unrelated temporary directory.
+6. Run config, skill and extension-loader checks, plus dependency-specific checks when changing an extension. Attempt a fresh pi --mode rpc --no-session --offline with uniquely identified get_state and orderly EOF shutdown, without sending a model prompt.
+7. Do not approve new trust dialogs merely to make verification green. Migrated override definitions can require renewed server approval. If project RPC startup blocks, report that limit, verify project loading separately, and smoke-test global startup outside the repo. Tell the user to /reload or restart and reapprove existing servers if prompted.
+## Pitfalls
+- Adapter 4.x and 5.x have different native-MCP ownership. With adapter 5 on Pi 0.99+, /mcp belongs to the adapter and builtin:mcp is normally disabled, but native mcp.json definitions are still read. pi mcp shell commands use native Pi, not the adapter.
+- Adapter 5's standalone config diagnostics need setPiMcpConfigEnabled(true) to emulate modern Pi. The old third argument to getLegacyMcpMigrationNotices no longer selects ownership.
+- A global settings.directTools=false does not override per-server directTools=true. Partial directTools-only entries belong in mcp-adapter.json; native mcp.json rejects entries without command/url. Project overrides win over global and shared configs, so measure the merged config in the affected cwd.
+- Pi 1.0 applies auto-discovered skill exclusions by resource scope: project exclusions do not exclude global auto-discovered skills. For .agents skills, exact patterns are compared against paths relative to .agents, not .pi; '../.agents/...' is not normalised and fails to match. A project skills entry '!**/file-sql-search/SKILL.md' excludes the project copy while preserving the global copy. Test the actual DefaultResourceLoader, not just JSON syntax.
+- Project MCP approval fingerprints include the complete effective definition, including directTools/lifecycle. Even changing only true to false can require renewed approval. Preserve approval policy and let the user approve on reload.
+- RPC success requires a correlated get_state response, not just exit 0. Pi 1.0 can emit an MCP approval select dialog then exit 0 before accepting a response during startup. Do not count that as a successful smoke test or weaken approval policy to bypass it.
+- Editing managed node_modules is temporary. Local package overrides avoid reconciliation but stop upstream automatic updates; document return-to-upstream steps. Pi suppresses host peer installation for managed packages, not plain local npm installs.
+- npm ls may exit 1 for an empty dependency result; inspect output. Avoid unbounded searches of minified Pi bundles.
+- Standalone Jiti checks importing adapter direct-tool-surface.ts may fail to resolve the host-provided typebox/value peer. Create a require rooted at the installed Pi package.json and alias the exact typebox/value specifier to hostRequire.resolve('typebox/value'). A directory-level typebox alias misses its export subpath; do not install duplicate host peers to fix the check.
+## Verification
+1. Regression checks reproduce the original warnings, then pass with no ignored MCP settings, skipped entries or skill collisions.
+2. The direct-tool count is below the advisory threshold without suppressing the advisory, and intended proxy servers remain enabled.
+3. Connection/auth/security definitions and desired imports remain unchanged; the skill remains available both in-project and outside it.
+4. Extension loader errors and warnings are empty; package checks preserve unrelated data and avoid duplicated host runtimes where applicable.
+5. A fresh RPC startup returns get_state and exits cleanly, or the exact approval-related verification limitation is reported. Existing sessions are told to reload.

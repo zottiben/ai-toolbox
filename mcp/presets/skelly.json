@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "skelly": {
+      "command": "skelly",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

@@ -153,7 +153,7 @@ pub(crate) fn native_pi_version() -> Option<semver::Version> {
 /// package, so the package is a few directories up. Pi's own installer puts a launcher
 /// at `<agent dir>/bin/pi` instead, which runs the release named in
 /// `<agent dir>/install/current-version` and has no package above it.
-fn pi_version(binary: &Path) -> Option<semver::Version> {
+pub(crate) fn pi_version(binary: &Path) -> Option<semver::Version> {
     let managed = binary.parent().and_then(Path::parent).and_then(|agent| {
         let version = std::fs::read_to_string(agent.join("install/current-version")).ok()?;
         Some(

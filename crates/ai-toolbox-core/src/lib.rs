@@ -49,6 +49,7 @@ pub mod paths;
 pub mod registry;
 pub mod root;
 pub mod secrets;
+pub mod setup;
 pub mod update;
 pub mod worktree;
 

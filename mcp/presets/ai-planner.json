@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "ai-planner": {
+      "command": "aip",
+      "args": [
+        "serve"
+      ]
+    }
+  }
+}
