@@ -53,6 +53,21 @@ fn run() -> anyhow::Result<()> {
         Command::Rules { names } => return cmd::rules::run(&catalogue, names),
         Command::PiInit => return cmd::install::pi_init(&catalogue, options),
         Command::Projects { action } => return projects(&cli, &catalogue, action),
+        Command::Setup {
+            action,
+            profile,
+            skip,
+            accept,
+            yes,
+        } => {
+            let asked = cmd::setup::Asked {
+                profile,
+                skip,
+                accept,
+                yes: *yes,
+            };
+            return cmd::setup::run(&catalogue, action.as_ref(), &asked, options);
+        }
         Command::Ui { port, no_open } => {
             return cmd::ui::run(catalogue.root.clone(), *port, !no_open)
         }
@@ -70,6 +85,7 @@ fn run() -> anyhow::Result<()> {
         | Command::List
         | Command::Rules { .. }
         | Command::PiInit
+        | Command::Setup { .. }
         | Command::Projects { .. }
         | Command::Ui { .. } => unreachable!("handled above"),
 
@@ -297,12 +313,13 @@ fn writes(command: &Command) -> bool {
         | Command::List
         | Command::Rules { .. }
         | Command::PiInit
+        | Command::Setup { .. }
         | Command::Projects { .. }
         | Command::Ui { .. } => false,
     }
 }
 
-fn confirm(question: &str) -> anyhow::Result<bool> {
+pub(crate) fn confirm(question: &str) -> anyhow::Result<bool> {
     use std::io::Write;
     eprint!("{question} [Y/n] ");
     std::io::stderr().flush()?;

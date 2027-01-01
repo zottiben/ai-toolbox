@@ -16,6 +16,11 @@ impl Host {
     pub fn current() -> Host {
         let home = machine::home();
         let agent_dir = machine::pi_agent_dir(&home);
+        Host::at(home, agent_dir)
+    }
+
+    /// This machine's programs, with somebody else's home.
+    pub fn at(home: PathBuf, agent_dir: PathBuf) -> Host {
         let mut path: Vec<PathBuf> = std::env::var_os("PATH")
             .map(|path| std::env::split_paths(&path).collect())
             .unwrap_or_default();

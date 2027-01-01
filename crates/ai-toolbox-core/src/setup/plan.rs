@@ -130,11 +130,54 @@ pub struct Item {
     pub chosen: bool,
     pub state: State,
     pub act: Act,
+    /// `state` and `act` in words.
+    pub status: &'static str,
     pub detail: Option<String>,
     pub yours: Option<String>,
     pub ours: Option<String>,
     /// A program it starts that is not on this machine.
     pub needs: Option<String>,
+    /// The other thing that could be done about it, when there is one.
+    pub toggle: Option<Toggle>,
+    #[serde(skip)]
+    limit: Limit,
+}
+
+/// What may be offered for an item, where that is less than its state suggests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Limit {
+    Free,
+    /// Its text was here before the setup, which may mark it but not take it away.
+    Mark,
+    /// Nothing may be done about it, whatever is asked.
+    Locked,
+}
+
+/// One decision a person can change, as the choices that change it. Here rather than in
+/// the terminal and the board, so the two offer the same things in the same words.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Toggle {
+    pub label: &'static str,
+    pub decline: bool,
+    pub accept: bool,
+}
+
+impl Choices {
+    pub fn toggle(&mut self, item: &Item) {
+        let Some(toggle) = &item.toggle else {
+            return;
+        };
+        for (set, wanted) in [
+            (&mut self.decline, toggle.decline),
+            (&mut self.accept, toggle.accept),
+        ] {
+            if wanted {
+                set.insert(item.id.clone());
+            } else {
+                set.remove(&item.id);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -166,18 +209,13 @@ pub struct ProfileChoice {
     pub chosen: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum On {
-    Nothing,
-    File(usize),
-    Command(usize),
-}
-
 /// What to remember about an item, which depends on whether its change went in.
 #[derive(Debug, Clone)]
 pub(super) struct Settle {
     id: String,
-    on: On,
+    /// The actions and the command it depends on.
+    files: Vec<usize>,
+    command: Option<usize>,
     then: Option<Value>,
     otherwise: Option<Value>,
 }
@@ -201,8 +239,8 @@ pub struct Setup {
     pub(super) actions: Vec<Action>,
     #[serde(skip)]
     pub(super) settle: Vec<Settle>,
-    #[serde(skip)]
-    pub(super) choices: Choices,
+    /// What was asked for to get this.
+    pub choices: Choices,
 }
 
 impl Setup {
@@ -222,11 +260,8 @@ impl Setup {
             ..Record::default()
         };
         for settle in &self.settle {
-            let done = match settle.on {
-                On::Nothing => true,
-                On::File(at) => file(&self.actions[at].path),
-                On::Command(at) => command(at),
-            };
+            let done = settle.files.iter().all(|at| file(&self.actions[*at].path))
+                && settle.command.is_none_or(&command);
             let value = if done {
                 &settle.then
             } else {
@@ -296,7 +331,12 @@ pub fn plan(host: &Host, catalogue: &Catalogue, choices: &Choices) -> Result<Set
 
     let used = |p: &Profile| p.name == BASE || choices.profiles.contains(&p.name);
     let mut after = planner.after;
-    for line in profiles.iter().filter(|p| used(p)).flat_map(|p| &p.after) {
+    // Said once, when a profile is new here. Signing in again is not part of changing a
+    // theme.
+    let new = |p: &&Profile| {
+        used(p) && (first_run || (p.name != BASE && !record.profiles.contains(&p.name)))
+    };
+    for line in profiles.iter().filter(new).flat_map(|p| &p.after) {
         if !after.contains(line) {
             after.push(line.clone());
         }
@@ -638,10 +678,54 @@ impl<'a> Planner<'a> {
     }
 
     /// List an item, unless it is something this machine neither has nor asked about.
-    fn push(&mut self, entry: &Entry<'_>, item: Item) {
+    fn push(&mut self, entry: &Entry<'_>, mut item: Item) {
         let declined = self.choices.decline.contains(&entry.id);
+        item.toggle = self.toggle(&item, declined);
+        item.status = match (item.act, item.state) {
+            (Act::Add, _) => "will be added",
+            (Act::Update, _) => "will be updated",
+            (Act::Remove, _) => "will be removed",
+            (Act::Keep, State::Edited) => "yours, so it is kept",
+            (Act::Keep, State::Removed) => "you removed it, so it stays out",
+            (Act::Keep, _) => "here, but not in this machine's profiles",
+            (Act::None, _) if declined => "skipped on this machine",
+            (Act::None, _) => "in place",
+        };
         if item.chosen || declined || item.state != State::Missing {
             self.items.push(item);
+        }
+    }
+
+    fn toggle(&self, item: &Item, declined: bool) -> Option<Toggle> {
+        let offer = |label, decline, accept| {
+            Some(Toggle {
+                label,
+                decline,
+                accept,
+            })
+        };
+        if item.limit == Limit::Locked {
+            return None;
+        }
+        if self.choices.accept.contains(&item.id) && !declined {
+            return offer("leave it as it is", false, false);
+        }
+        if declined {
+            return offer("include it", false, false);
+        }
+        match (item.chosen, item.state, item.act) {
+            (true, State::Edited, _) => offer("use the setup's", false, true),
+            (true, State::Removed, Act::Keep) => offer("bring it back", false, true),
+            (false, State::Leftover, Act::Keep) => offer("remove it", false, true),
+            (true, State::Missing, _) => offer("skip it", true, false),
+            (true, ..) if item.limit == Limit::Mark => offer("leave it as it is", true, false),
+            (true, ..) if matches!(item.kind, Kind::Setting | Kind::Adapter) => {
+                offer("stop managing it", true, false)
+            }
+            // Accepted as well, because it may have been here before the setup was, and
+            // then nothing but being asked would make the setup remove it.
+            (true, ..) => offer("remove it", true, true),
+            _ => None,
         }
     }
 
@@ -654,21 +738,23 @@ impl<'a> Planner<'a> {
             chosen: entry.chosen,
             state,
             act,
+            status: "",
             detail: None,
             yours: None,
             ours: None,
             needs: None,
+            toggle: None,
+            limit: Limit::Free,
         }
     }
 
     fn change(&mut self, entry: &Entry<'_>, act: Act, place: &str) {
-        let verb = match act {
-            Act::Add => "add",
-            Act::Update => "update",
-            Act::Remove => "remove",
+        let (verb, preposition) = match act {
+            Act::Add => ("add", "to"),
+            Act::Update => ("update", "in"),
+            Act::Remove => ("remove", "from"),
             Act::None | Act::Keep => return,
         };
-        let preposition = if act == Act::Remove { "from" } else { "in" };
         self.changes.push(Change {
             id: entry.id.clone(),
             act,
@@ -680,22 +766,23 @@ impl<'a> Planner<'a> {
         });
     }
 
-    /// What to remember for an item whose change is `act`, made by writing `path`.
-    fn remember(&mut self, entry: &Entry<'_>, act: Act, ours: Option<Value>, path: PathBuf) {
+    /// What to remember for an item whose change is `act`, made by writing `paths`.
+    fn remember(&mut self, entry: &Entry<'_>, act: Act, ours: Option<Value>, paths: Vec<PathBuf>) {
         let installed = self.installed(entry).cloned();
-        let (then, on) = match act {
-            Act::None if entry.chosen => (ours, None),
-            Act::Add | Act::Update => (ours, Some(path)),
-            Act::Remove => (None, Some(path)),
-            Act::Keep if entry.chosen => (installed.clone(), None),
-            Act::None | Act::Keep => (None, None),
+        let then = match act {
+            Act::Add | Act::Update => ours,
+            Act::None if entry.chosen => ours,
+            Act::Keep if entry.chosen => installed.clone(),
+            _ => None,
         };
-        if let Some(path) = on {
-            self.waiting.push((self.settle.len(), path));
+        if matches!(act, Act::Add | Act::Update | Act::Remove) {
+            let waiting = paths.into_iter().map(|path| (self.settle.len(), path));
+            self.waiting.extend(waiting);
         }
         self.settle.push(Settle {
             id: entry.id.clone(),
-            on: On::Nothing,
+            files: Vec::new(),
+            command: None,
             then,
             otherwise: installed,
         });
@@ -769,7 +856,8 @@ impl<'a> Planner<'a> {
         }
         self.settle.push(Settle {
             id: entry.id.clone(),
-            on: On::Nothing,
+            files: Vec::new(),
+            command: None,
             then: merged.record.clone(),
             otherwise: self.installed(entry).cloned(),
         });
@@ -802,7 +890,8 @@ impl<'a> Planner<'a> {
         };
         let mut settle = Settle {
             id: entry.id.clone(),
-            on: On::Nothing,
+            files: Vec::new(),
+            command: None,
             then: match act {
                 Act::None | Act::Add if entry.chosen => Some(json!(true)),
                 Act::Keep if entry.chosen => installed.clone(),
@@ -811,7 +900,7 @@ impl<'a> Planner<'a> {
             otherwise: installed,
         };
         if !args.is_empty() {
-            settle.on = On::Command(self.commands.len());
+            settle.command = Some(self.commands.len());
             self.commands.push(Command {
                 id: entry.id.clone(),
                 program: self.pi.clone().unwrap_or_else(|| PathBuf::from("pi")),
@@ -868,17 +957,21 @@ impl<'a> Planner<'a> {
             Some(launch) if installed == Some(&fingerprint_of(launch)) => Found::Former,
             Some(_) => Found::Other,
         };
+        // In the adapter's file with no adapter to read it: not removed, only out of use.
+        let parked = !self.uses_adapter && self.adapter.server(name).is_some();
         let (state, mut act) = decide(
             entry.chosen,
             found,
-            installed.is_some(),
+            installed.is_some() && !(parked && found == Found::Nothing),
             self.accepts(entry),
         );
 
+        let mut limit = Limit::Free;
         let mut detail = off.then(|| "turned off here".to_string());
         // Taking away only the top definition would uncover the one under it.
         if act == Act::Remove && !launches.iter().all(is_ours) {
             act = Act::Keep;
+            limit = Limit::Locked;
             detail = Some(format!(
                 "another definition of it is in {}",
                 self.host.tilde(&self.native.path)
@@ -886,6 +979,7 @@ impl<'a> Planner<'a> {
         }
         let mut item = self.item(entry, state, act);
         item.detail = detail;
+        item.limit = limit;
         item.yours = (found == Found::Other)
             .then(|| current.map(launch_line))
             .flatten();
@@ -896,10 +990,10 @@ impl<'a> Planner<'a> {
             .filter(|program| self.host.which(program).is_none())
             .map(str::to_string);
 
-        let path = match self.uses_adapter {
+        let mut places = vec![match self.uses_adapter {
             true => self.adapter.path.clone(),
             false => self.native.path.clone(),
-        };
+        }];
         if let (
             Act::Add | Act::Update,
             Some(Shipped::Server {
@@ -927,19 +1021,18 @@ impl<'a> Planner<'a> {
             }
         }
         if act == Act::Remove {
-            self.native.remove_server(name);
-            if self.uses_adapter {
-                self.adapter.remove_server(name);
+            places.clear();
+            for document in [&mut self.adapter, &mut self.native] {
+                if document.server(name).is_some() {
+                    document.remove_server(name);
+                    places.push(document.path.clone());
+                }
             }
         }
-        // A removal can touch either file, so the place is the one it was found in.
-        let place = match act {
-            Act::Remove if self.adapter.before == self.adapter.now => self.native.path.clone(),
-            _ => path,
-        };
-        self.change(entry, act, &self.host.tilde(&place));
+        let place: Vec<String> = places.iter().map(|path| self.host.tilde(path)).collect();
+        self.change(entry, act, &place.join(" and "));
         let ours = ours.as_ref().map(fingerprint_of);
-        self.remember(entry, act, ours, place);
+        self.remember(entry, act, ours, places);
         self.push(entry, item);
     }
 
@@ -1098,9 +1191,14 @@ impl<'a> Planner<'a> {
         }
         self.change(entry, act, &self.host.tilde(&path));
         let digest = ours.map(|body| json!(hash::bytes(format!("{body}\n").as_bytes()).as_str()));
-        self.remember(entry, act, digest, path);
+        self.remember(entry, act, digest, vec![path]);
         let mut item = self.item(entry, state, act);
         item.detail = detail;
+        item.limit = match (broken, unmarked) {
+            (true, _) => Limit::Locked,
+            (_, Some(_)) => Limit::Mark,
+            _ => Limit::Free,
+        };
         self.push(entry, item);
         Ok(())
     }
@@ -1170,10 +1268,11 @@ impl<'a> Planner<'a> {
             entry,
             act,
             shipped.map(|skill| json!(skill.hash.as_str())),
-            path,
+            vec![path],
         );
         let mut item = self.item(entry, state, act);
         item.detail = detail;
+        item.limit = if locked { Limit::Locked } else { Limit::Free };
         self.push(entry, item);
         Ok(())
     }
@@ -1203,7 +1302,7 @@ impl<'a> Planner<'a> {
         }
         for (settle, path) in std::mem::take(&mut self.waiting) {
             if let Some(at) = self.actions.iter().position(|a| a.path == path) {
-                self.settle[settle].on = On::File(at);
+                self.settle[settle].files.push(at);
             }
         }
         Ok(blocked)
@@ -1282,7 +1381,8 @@ fn describe(merged: &Merged, changed: bool) -> Option<String> {
     if merged.dropped > 0 {
         parts.push(format!("{} you removed", merged.dropped));
     }
-    if !merged.conflicts.is_empty() {
+    // One on its own is shown in full beside the item.
+    if merged.conflicts.len() > 1 || (!parts.is_empty() && !merged.conflicts.is_empty()) {
         parts.push(format!("{} of your own kept", merged.conflicts.len()));
     }
     (!parts.is_empty()).then(|| parts.join(", "))

@@ -46,6 +46,40 @@ pub fn apply(host: &Host, setup: &Setup, mut run: impl FnMut(&Command) -> Ran) -
     })
 }
 
+/// Run a package command and capture what it says.
+pub fn run(host: &Host, command: &Command) -> Ran {
+    let mut process = std::process::Command::new(&command.program);
+    process
+        .args(&command.args)
+        .stdin(std::process::Stdio::null())
+        // A private repository would otherwise wait for a password nobody can type.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("PI_CODING_AGENT_DIR", &host.agent_dir);
+    if let Ok(path) = std::env::join_paths(&host.path) {
+        process.env("PATH", path);
+    }
+    let (ok, mut output) = match process.output() {
+        Ok(out) => {
+            let text = [out.stdout, out.stderr].concat();
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&text).trim().to_string(),
+            )
+        }
+        Err(error) => (false, error.to_string()),
+    };
+    if !ok && command.args.iter().any(|arg| arg.starts_with("git:")) {
+        output.push_str(
+            "\nIf the repository is private, sign in first: gh auth login && gh auth setup-git",
+        );
+    }
+    Ran {
+        line: command.line(),
+        ok,
+        output,
+    }
+}
+
 /// Copy everything about to be replaced or removed, at its path under the home directory.
 fn back_up(host: &Host, setup: &Setup) -> Result<Option<PathBuf>> {
     let settings = host.settings();

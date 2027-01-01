@@ -6,6 +6,7 @@ pub mod migrate;
 pub mod projects;
 pub mod recommend;
 pub mod rules;
+pub mod setup;
 pub mod status;
 pub mod ui;
 pub mod update;
