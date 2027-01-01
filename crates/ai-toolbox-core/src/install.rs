@@ -757,7 +757,7 @@ pub fn everything(
     Ok(plan)
 }
 
-fn read_json_or_empty(path: &Path) -> Result<Value> {
+pub(crate) fn read_json_or_empty(path: &Path) -> Result<Value> {
     if !path.is_file() {
         return Ok(Value::Object(Map::new()));
     }
@@ -801,7 +801,7 @@ fn toml_to_json(config: &toml::Value) -> Value {
     serde_json::to_value(config).unwrap_or(Value::Null)
 }
 
-fn display_home(path: &Path, home: &Path) -> String {
+pub(crate) fn display_home(path: &Path, home: &Path) -> String {
     match path.strip_prefix(home) {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => path.display().to_string(),

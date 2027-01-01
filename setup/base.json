@@ -1,0 +1,130 @@
+{
+  "label": "Base",
+  "summary": "What every machine gets.",
+  "instructions": [
+    "starters/base-charter.md",
+    "setup/working-preferences.md"
+  ],
+  "skills": [
+    "feature-demos",
+    "find-skills",
+    "morgo-cs-tropes",
+    "repair-pi-extension-compatibility-warnings",
+    "screen-record-demo"
+  ],
+  "mcp": [
+    "ai-planner",
+    "chrome-devtools",
+    "context7",
+    "excel",
+    "file-sql",
+    "playwright",
+    "skelly"
+  ],
+  "pi": {
+    "packages": [
+      "npm:pi-statusline",
+      "npm:pi-web-access",
+      "git:github.com/zottiben/pi-claude-subscription",
+      "git:github.com/zottiben/limit-watch",
+      "git:github.com/zottiben/pi-auto-update",
+      "npm:@machine-made/pi-effort",
+      "npm:pi-mcp-adapter"
+    ],
+    "direct": [
+      "file-sql",
+      "skelly"
+    ],
+    "eager": [
+      "file-sql"
+    ],
+    "settings": {
+      "theme": "dark",
+      "defaultProvider": "claude-subscription",
+      "defaultModel": "claude-opus-5-5",
+      "defaultThinkingLevel": "xhigh",
+      "tuiMode": "regular",
+      "compaction": {
+        "modelOverrides": {
+          "anthropic/claude-fable-5": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-fable-5-1": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-haiku-5-5": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-opus-4-6": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-opus-4-7": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-opus-4-8": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-opus-5": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-opus-5-5": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-sonnet-4-6": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-sonnet-5": {
+            "reserveTokens": 728000
+          },
+          "anthropic/claude-sonnet-5-5": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-fable-5": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-fable-5-1": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-haiku-5-5": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-opus-4-7": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-opus-4-8": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-opus-5": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-opus-5-5": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-sonnet-5": {
+            "reserveTokens": 728000
+          },
+          "claude-subscription/claude-sonnet-5-5": {
+            "reserveTokens": 728000
+          }
+        }
+      },
+      "pi-effort": {
+        "modelEffort": {
+          "llama.cpp/qwen3.6-35b-a3b": "high"
+        }
+      }
+    },
+    "adapter": {
+      "imports": [
+        "claude-code",
+        "codex"
+      ]
+    }
+  },
+  "after": [
+    "Claude subscription models: install Claude Code, run `claude`, then `/login`.",
+    "Other model providers: run `/login` in Pi.",
+    "ai-planner: run `aip setup` for its skill and rules.",
+    "file-sql: run its `install/install-skill.sh` for the file-sql-search skill."
+  ]
+}

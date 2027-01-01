@@ -246,7 +246,7 @@ fn entries(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-fn files_with_extension(dir: &Path, extension: &str) -> Result<Vec<PathBuf>> {
+pub(crate) fn files_with_extension(dir: &Path, extension: &str) -> Result<Vec<PathBuf>> {
     Ok(entries(dir)?
         .into_iter()
         .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == extension))

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "file-sql": {
+      "command": "file-sql",
+      "args": [
+        "serve"
+      ]
+    }
+  }
+}
