@@ -239,7 +239,12 @@ fn a_server_somebody_else_installed_is_removed_only_when_asked() {
     assert_eq!((found.state, found.act), (State::Leftover, Act::Keep));
     assert!(machine.servers().contains(&"herd".to_string()));
 
-    machine.apply(&accept(base(), "mcp:herd"));
+    let asked = accept(base(), "mcp:herd");
+    assert_eq!(
+        summaries(&machine.plan(&asked)),
+        ["remove MCP server herd from ~/.pi/agent/mcp-adapter.json and ~/.pi/agent/mcp.json"]
+    );
+    machine.apply(&asked);
     assert!(!machine.servers().contains(&"herd".to_string()));
     assert_eq!(machine.json(NATIVE)["mcpServers"], json!({}));
     assert!(!machine.again().items.iter().any(|i| i.id == "mcp:herd"));
@@ -507,6 +512,30 @@ fn without_the_adapter_servers_go_in_pis_own_file_and_format() {
 }
 
 #[test]
+fn servers_follow_when_the_adapter_goes() {
+    let machine = Machine::new();
+    machine.apply(&work());
+    let mut settings = machine.json(SETTINGS);
+    settings["packages"] = json!(["npm:pi-statusline"]);
+    machine.home.write_json(SETTINGS, settings);
+
+    let setup = machine.again();
+    assert_eq!(item(&setup, "mcp:ours").act, Act::Add);
+    machine.apply(&machine.remembered());
+    assert_eq!(
+        machine.json(NATIVE)["mcpServers"]["ours"]["exposure"],
+        "deferred"
+    );
+    assert!(machine.again().is_noop());
+
+    // Both files, or the adapter would bring the server back when it is installed again.
+    machine.apply(&base());
+    for file in [NATIVE, ADAPTER] {
+        assert!(machine.json(file)["mcpServers"].get("herd").is_none());
+    }
+}
+
+#[test]
 fn text_copied_in_by_hand_is_marked_rather_than_repeated() {
     let machine = Machine::new();
     let linked = machine.home.path().join(".agents/AGENTS.md");
@@ -636,6 +665,25 @@ fn a_missing_program_is_named_before_the_server_fails_to_start() {
 }
 
 #[test]
+fn what_is_left_to_do_is_said_when_it_is_new() {
+    let machine = Machine::new();
+    for (name, line) in [("base", "sign in to Pi"), ("work", "sign in to work")] {
+        let path = format!("setup/{name}.json");
+        let mut profile = json_at(&machine.clone, &path);
+        profile["after"] = json!([line]);
+        machine.clone.write_json(&path, profile);
+    }
+    assert!(machine
+        .plan(&base())
+        .after
+        .contains(&"sign in to Pi".into()));
+    machine.apply(&base());
+    let after = machine.plan(&work()).after;
+    assert!(after.contains(&"sign in to work".into()));
+    assert!(!after.contains(&"sign in to Pi".into()), "{after:?}");
+}
+
+#[test]
 fn an_unknown_profile_is_an_error_that_names_the_real_ones() {
     let machine = Machine::new();
     let choices = Choices {
@@ -712,6 +760,239 @@ fn a_conflict_inside_a_setting_does_not_hold_back_the_rest_of_it() {
     assert_eq!(merged.value, Some(json!({"x": 1, "keep": true, "y": 3})));
     assert_eq!(merged.record, Some(json!({"y": 3})));
     assert_eq!(merged.conflicts, [("a.x".into(), json!(1), json!(2))]);
+}
+
+#[test]
+fn every_offer_changes_something_and_can_be_taken_back() {
+    let machine = Machine::new();
+    machine.apply(&base());
+    // One of each thing that can be offered: an edit, a removal, a leftover, one in place.
+    machine
+        .home
+        .append(".agents/skills/review/SKILL.md", "mine\n");
+    let mut adapter = machine.json(ADAPTER);
+    let servers = adapter["mcpServers"].as_object_mut().unwrap();
+    servers.shift_remove("context7");
+    servers.insert("herd".into(), json!({"command": "herd", "args": ["mcp"]}));
+    machine.home.write_json(ADAPTER, adapter);
+    machine
+        .home
+        .write(AGENTS, "# Charter\n\nBe careful.\n\nmine\n");
+
+    let start = machine.remembered();
+    let setup = machine.plan(&start);
+    let mut labels: Vec<&str> = Vec::new();
+    for before in &setup.items {
+        let mut choices = start.clone();
+        choices.toggle(before);
+        let toggled = machine.plan(&choices);
+        let after = toggled.items.iter().find(|i| i.id == before.id).unwrap();
+        assert_ne!(
+            (before.act, before.chosen),
+            (after.act, after.chosen),
+            "{}: '{}' did nothing",
+            before.id,
+            before.toggle.as_ref().unwrap().label
+        );
+        let label = before.toggle.as_ref().unwrap().label;
+        if label == "remove it" {
+            assert_eq!(after.act, Act::Remove, "{} is not removed", before.id);
+        }
+        labels.push(label);
+        choices.toggle(after);
+        assert_eq!(choices, start, "{} could not be taken back", before.id);
+    }
+    for label in [
+        "use the setup's",
+        "bring it back",
+        "remove it",
+        "stop managing it",
+    ] {
+        assert!(labels.contains(&label), "{label} not in {labels:?}");
+    }
+}
+
+#[test]
+fn removing_something_that_was_here_first_takes_one_decision() {
+    let machine = Machine::new();
+    machine.home.write_json(
+        ADAPTER,
+        json!({"mcpServers": {"ours": {"command": "ours", "args": ["serve"]}}}),
+    );
+    let setup = machine.plan(&base());
+    let mut choices = base();
+    choices.toggle(item(&setup, "mcp:ours"));
+    machine.apply(&choices);
+    assert_eq!(machine.servers(), ["context7"]);
+    assert!(machine.again().is_noop());
+}
+
+fn locals(machine: &Machine) -> Vec<Local> {
+    local(
+        &machine.host(),
+        &Catalogue::load(machine.clone.path()).unwrap(),
+    )
+    .unwrap()
+}
+
+fn save_to(machine: &Machine, ids: &[&str], profile: &str) -> crate::Result<Saved> {
+    let ids: Vec<String> = ids.iter().map(|id| id.to_string()).collect();
+    save(
+        &machine.host(),
+        &Catalogue::load(machine.clone.path()).unwrap(),
+        &ids,
+        profile,
+    )
+}
+
+#[test]
+fn a_machine_that_matches_has_nothing_to_save() {
+    let machine = Machine::new();
+    machine.apply(&work());
+    let mut settings = machine.json(SETTINGS);
+    settings["lastChangelogVersion"] = json!("1.0.0");
+    settings["extensions"] = json!(["-builtin:mcp"]);
+    machine.home.write_json(SETTINGS, settings);
+    assert!(locals(&machine).is_empty(), "{:#?}", locals(&machine));
+}
+
+#[test]
+fn what_is_saved_here_is_what_another_machine_gets() {
+    let machine = Machine::new();
+    machine.apply(&base());
+    let mut settings = machine.json(SETTINGS);
+    settings["steering"] = json!("one");
+    settings["compaction"]["models"]["three"] = json!(3);
+    settings["packages"] = json!(["npm:pi-mcp-adapter", "npm:pi-statusline", "npm:extra@2"]);
+    machine.home.write_json(SETTINGS, settings);
+    let mut adapter = machine.json(ADAPTER);
+    adapter["mcpServers"]["new"] = json!({
+        "command": "ours", "args": ["new"], "directTools": true, "lifecycle": "eager"
+    });
+    adapter["mcpServers"]["remote"] = json!({"url": "https://r.test", "directTools": "search"});
+    machine.home.write_json(ADAPTER, adapter);
+    machine.home.write_skill(".agents/skills/mine", "new one");
+    machine
+        .home
+        .append(".agents/skills/review/SKILL.md", "better\n");
+    let agents = machine.text(AGENTS).replace("careful", "bold");
+    machine.home.write(AGENTS, &agents);
+
+    let ids: Vec<String> = locals(&machine).into_iter().map(|l| l.id).collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    assert_eq!(
+        ids,
+        [
+            "setting:compaction",
+            "setting:steering",
+            "package:npm:extra",
+            "mcp:new",
+            "mcp:remote",
+            "skill:mine",
+            "skill:review",
+            "instructions:charter",
+        ]
+    );
+    let saved = save_to(&machine, &ids, "home-lab").unwrap();
+    assert!(saved.files.contains(&"setup/home-lab.json".to_string()));
+    assert!(saved.files.contains(&"mcp/presets/new.json".to_string()));
+
+    let profile = json_at(&machine.clone, "setup/home-lab.json");
+    assert_eq!(profile["label"], "Home lab");
+    assert_eq!(profile["mcp"], json!(["new", "remote"]));
+    assert_eq!(profile["pi"]["direct"], json!(["new"]));
+    assert_eq!(profile["pi"]["eager"], json!(["new"]));
+    assert_eq!(profile["pi"]["packages"], json!(["npm:extra@2"]));
+    assert_eq!(profile["pi"]["settings"], json!({"steering": "one"}));
+    assert_eq!(
+        json_at(&machine.clone, "setup/base.json")["pi"]["settings"]["compaction"]["models"]
+            ["three"],
+        3,
+        "a change to something the base has goes back to the base"
+    );
+    assert_eq!(
+        json_at(&machine.clone, "mcp/presets/new.json"),
+        json!({"mcpServers": {"new": {"command": "ours", "args": ["new"]}}}),
+        "how its tools are shown belongs to the profile, not to the preset"
+    );
+    assert!(locals(&machine).is_empty(), "{:#?}", locals(&machine));
+
+    let other = Machine {
+        home: Machine::new().home,
+        clone: machine.clone,
+    };
+    other.apply(&Choices {
+        profiles: vec!["home-lab".into()],
+        ..base()
+    });
+    assert_eq!(other.servers(), ["ours", "context7", "new", "remote"]);
+    assert!(other.text(AGENTS).contains("Be bold."));
+    assert!(other
+        .text(".agents/skills/review/SKILL.md")
+        .contains("better"));
+    assert_eq!(other.json(SETTINGS)["steering"], "one");
+}
+
+#[test]
+fn nothing_private_or_local_to_one_machine_can_be_saved() {
+    let machine = Machine::new();
+    machine.apply(&base());
+    let home = machine.home.path().display().to_string();
+    let mut settings = machine.json(SETTINGS);
+    settings["apiKey"] = json!("abc");
+    settings["shell"] = json!(format!("{home}/bin/zsh"));
+    settings["safe"] = json!({"token": "${TOKEN}"});
+    settings["packages"] = json!(["npm:pi-mcp-adapter", "npm:pi-statusline", "../here"]);
+    machine.home.write_json(SETTINGS, settings);
+    let mut adapter = machine.json(ADAPTER);
+    for (name, entry) in [
+        ("env", json!({"command": "x", "env": {"A_TOKEN": "abc"}})),
+        (
+            "flag",
+            json!({"command": "x", "args": ["--api-key", "abc"]}),
+        ),
+        ("joined", json!({"command": "x", "args": ["--api-key=abc"]})),
+        ("query", json!({"url": "https://x.test/mcp?token=abc"})),
+        (
+            "header",
+            json!({"url": "https://x.test", "headers": {"Authorization": "Bearer a"}}),
+        ),
+        ("path", json!({"command": format!("{home}/bin/x")})),
+        (
+            "fine",
+            json!({"command": "x", "env": {"A_TOKEN": "${A_TOKEN}"}}),
+        ),
+    ] {
+        adapter["mcpServers"][name] = entry;
+    }
+    machine.home.write_json(ADAPTER, adapter);
+    machine
+        .home
+        .write_skill(".agents/skills/leaky", "use ghp_0123456789abcdefghij");
+
+    let found = locals(&machine);
+    let allowed: Vec<&str> = found
+        .iter()
+        .filter(|l| l.blocked.is_none())
+        .map(|l| l.id.as_str())
+        .collect();
+    assert_eq!(allowed, ["setting:safe", "mcp:fine"], "{found:#?}");
+    for blocked in found.iter().filter(|l| l.blocked.is_some()) {
+        assert!(save_to(&machine, &[&blocked.id], "base").is_err());
+        assert!(
+            !blocked.detail.contains("abc") && !blocked.detail.contains("ghp_"),
+            "a listing is not a place to print a secret: {}",
+            blocked.detail
+        );
+    }
+}
+
+#[test]
+fn a_profile_name_cannot_leave_the_setup_directory() {
+    let machine = Machine::new();
+    for name in ["", "../x", "a/b", "A"] {
+        assert!(save_to(&machine, &[], name).is_err(), "{name:?}");
+    }
 }
 
 /// What must be true of the setup this repo ships, whatever is in it: the repo is public,

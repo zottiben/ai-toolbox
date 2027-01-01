@@ -127,6 +127,25 @@ pub enum Command {
     /// holds local models to the usual checks.
     PiInit,
 
+    /// Set up Pi on this machine: settings, packages, MCP servers, instructions, skills.
+    Setup {
+        #[command(subcommand)]
+        action: Option<Setup>,
+        /// Profiles to use beside the base, comma-separated. 'base' for none. Remembered.
+        #[arg(long, value_name = "NAME", value_delimiter = ',')]
+        profile: Vec<String>,
+        /// Leave an item out on this machine, by id. Remembered.
+        #[arg(long, value_name = "ID")]
+        skip: Vec<String>,
+        /// Make a change that is otherwise left to you, by id: replace your edit, bring
+        /// back what you removed, or remove what the setup did not install.
+        #[arg(long, value_name = "ID")]
+        accept: Vec<String>,
+        /// Apply without asking.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+
     /// Update ai-toolbox itself to the latest stable release.
     Update {
         /// Check for a release without downloading or installing it.
@@ -148,6 +167,20 @@ pub enum Command {
     Projects {
         #[command(subcommand)]
         action: Option<Projects>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Setup {
+    /// Every item, whether it is in place, and what would change. Writes nothing.
+    Status,
+    /// Put something from this machine into the catalogue, for your other machines.
+    /// Lists what it could save when no id is given.
+    Save {
+        ids: Vec<String>,
+        /// The profile anything new goes in. Created if there is none of that name.
+        #[arg(long, default_value = "base", value_name = "NAME")]
+        to: String,
     },
 }
 

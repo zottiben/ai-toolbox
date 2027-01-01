@@ -12,6 +12,7 @@
 //! - [`plan`] holds the three against each other and says what would change. Nothing is
 //!   written by asking.
 //! - [`apply`] backs up, writes, and runs the package installs Pi owns.
+//! - [`save`] goes the other way, from this machine into the catalogue.
 
 mod apply;
 mod definition;
@@ -19,12 +20,14 @@ mod host;
 mod merge;
 mod plan;
 mod record;
+mod save;
 
-pub use apply::{apply, Applied, Ran};
+pub use apply::{apply, run, Applied, Ran};
 pub use definition::{load, Pi, Profile, BASE};
 pub use host::Host;
-pub use plan::{plan, Act, Change, Choices, Command, Item, Kind, Setup, State};
+pub use plan::{plan, Act, Change, Choices, Command, Item, Kind, Setup, State, Toggle};
 pub use record::Record;
+pub use save::{local, save, Local, Saved};
 
 #[cfg(test)]
 mod tests;
