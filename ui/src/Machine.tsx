@@ -18,7 +18,7 @@ const STEPS: { title: string; kinds: SetupKind[]; about: string }[] = [
   },
   {
     title: "Settings and packages",
-    kinds: ["setting", "package"],
+    kinds: ["setting", "package", "extension"],
     about: "Pi's own settings, and the packages it loads. A value you changed here stays yours.",
   },
   {

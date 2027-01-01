@@ -21,7 +21,10 @@ pub struct Asked<'a> {
 }
 
 const STEPS: [(&str, &[Kind]); 3] = [
-    ("Pi settings and packages", &[Kind::Setting, Kind::Package]),
+    (
+        "Pi settings and packages",
+        &[Kind::Setting, Kind::Package, Kind::Extension],
+    ),
     ("MCP servers", &[Kind::Adapter, Kind::Mcp]),
     (
         "Instructions and skills",

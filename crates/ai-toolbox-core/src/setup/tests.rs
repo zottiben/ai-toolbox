@@ -46,6 +46,7 @@ impl Machine {
             );
         }
         clone.write("starters/charter.md", "# Charter\n\nBe careful.\n");
+        clone.write("pi/ai-toolbox.ts", "export default () => {};\n");
         clone.write_skill("skills/review", "first");
         clone.write_json(
             "setup/base.json",
@@ -57,6 +58,7 @@ impl Machine {
                 "pi": {
                     "packages": ["npm:pi-mcp-adapter", "npm:pi-statusline"],
                     "eager": ["ours"],
+                    "local_model_checks": true,
                     "settings": {
                         "theme": "dark",
                         "compaction": {"models": {"one": 1, "two": 2}}
@@ -533,6 +535,87 @@ fn servers_follow_when_the_adapter_goes() {
     for file in [NATIVE, ADAPTER] {
         assert!(machine.json(file)["mcpServers"].get("herd").is_none());
     }
+}
+
+const CHECKS: &str = "extension:local-model-checks";
+const LINK: &str = ".pi/agent/extensions/ai-toolbox.ts";
+const AILOCAL: &str = ".pi/agent/extensions/ailocal.ts";
+
+fn linked(machine: &Machine) -> Option<PathBuf> {
+    std::fs::read_link(machine.home.path().join(LINK)).ok()
+}
+
+#[test]
+fn local_models_are_held_to_the_checks_by_a_link_to_the_catalogue() {
+    let machine = Machine::new();
+    machine.apply(&base());
+    let source = machine
+        .clone
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("pi/ai-toolbox.ts");
+    assert_eq!(
+        machine.home.path().join(LINK).canonicalize().unwrap(),
+        source,
+        "a link, so that updating the catalogue updates the extension"
+    );
+    let setup = machine.again();
+    let found = item(&setup, CHECKS);
+    assert_eq!((found.state, found.act), (State::InPlace, Act::None));
+
+    machine.home.remove(LINK);
+    let setup = machine.again();
+    assert_eq!(item(&setup, CHECKS).state, State::Removed);
+    assert!(setup.is_noop());
+}
+
+#[test]
+fn ai_locals_own_checks_are_enough() {
+    let machine = Machine::new();
+    machine.home.write(AILOCAL, "");
+    machine.apply(&base());
+    assert_eq!(linked(&machine), None);
+    let setup = machine.again();
+    let found = item(&setup, CHECKS);
+    assert!(setup.is_noop() && !found.chosen && found.toggle.is_none());
+    assert_eq!(found.status, "not needed here");
+    assert!(found.detail.as_ref().unwrap().contains("ai-local"));
+
+    machine.home.remove(AILOCAL);
+    assert_eq!(item(&machine.again(), CHECKS).act, Act::Add);
+    machine.apply(&machine.remembered());
+    assert!(linked(&machine).is_some());
+
+    // Both would run every check twice, so ours gives way when ai-local's arrives.
+    machine.home.write(AILOCAL, "");
+    assert_eq!(item(&machine.again(), CHECKS).act, Act::Remove);
+    machine.apply(&machine.remembered());
+    assert_eq!(linked(&machine), None);
+    assert!(machine.home.path().join(AILOCAL).is_file());
+    assert!(machine.clone.path().join("pi/ai-toolbox.ts").is_file());
+    assert!(machine.again().is_noop());
+}
+
+#[test]
+fn a_link_to_an_old_catalogue_is_moved_and_somebody_elses_file_is_not() {
+    let machine = Machine::new();
+    let link = machine.home.path().join(LINK);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("/gone/clone/pi/ai-toolbox.ts", &link).unwrap();
+    assert_eq!(item(&machine.plan(&base()), CHECKS).act, Act::Update);
+    machine.apply(&base());
+    assert!(link.is_file(), "the link resolves again");
+
+    let machine = Machine::new();
+    machine.home.write(LINK, "mine");
+    let choices = accept(base(), CHECKS);
+    let setup = machine.plan(&choices);
+    let found = item(&setup, CHECKS);
+    assert_eq!((found.state, found.act), (State::Edited, Act::Keep));
+    assert!(found.toggle.is_none());
+    machine.apply(&choices);
+    assert_eq!(machine.text(LINK), "mine");
 }
 
 #[test]

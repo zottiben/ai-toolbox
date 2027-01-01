@@ -206,7 +206,14 @@ export interface MachineInfo {
   bundle: { embedded: boolean; files: number };
 }
 
-export type SetupKind = "setting" | "package" | "adapter" | "mcp" | "instructions" | "skill";
+export type SetupKind =
+  | "setting"
+  | "package"
+  | "extension"
+  | "adapter"
+  | "mcp"
+  | "instructions"
+  | "skill";
 
 export type SetupAct = "none" | "add" | "update" | "remove" | "keep";
 

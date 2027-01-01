@@ -7,6 +7,7 @@ import type { MachineSetup, SetupKind, SetupSaved } from "./types";
 const KINDS: Record<SetupKind, string> = {
   setting: "Pi setting",
   package: "Pi package",
+  extension: "Pi extension",
   adapter: "MCP adapter setting",
   mcp: "MCP server",
   instructions: "instructions",

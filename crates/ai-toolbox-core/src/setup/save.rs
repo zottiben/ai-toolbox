@@ -359,6 +359,8 @@ fn store(
             // Indexing makes each level that is not there yet.
             files.profile(target)["pi"][key][&item.name] = item.value.clone();
         }
+        // It is the catalogue's own file, so there is never another version to save.
+        Kind::Extension => {}
         Kind::Package => push(
             files.profile(target),
             &["pi", "packages"],

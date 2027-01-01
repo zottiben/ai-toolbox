@@ -42,6 +42,7 @@ impl From<&Record> for Choices {
 pub enum Kind {
     Setting,
     Package,
+    Extension,
     Adapter,
     Mcp,
     Instructions,
@@ -51,9 +52,10 @@ pub enum Kind {
 impl Kind {
     /// In planning order. Packages come before what depends on whether the MCP adapter is
     /// one of them.
-    const ALL: [Kind; 6] = [
+    const ALL: [Kind; 7] = [
         Kind::Setting,
         Kind::Package,
+        Kind::Extension,
         Kind::Adapter,
         Kind::Mcp,
         Kind::Instructions,
@@ -65,6 +67,7 @@ impl Kind {
             Kind::Setting => "setting",
             Kind::Adapter => "adapter",
             Kind::Package => "package",
+            Kind::Extension => "extension",
             Kind::Mcp => "mcp",
             Kind::Instructions => "instructions",
             Kind::Skill => "skill",
@@ -76,6 +79,7 @@ impl Kind {
             Kind::Setting => "Pi setting",
             Kind::Adapter => "MCP adapter setting",
             Kind::Package => "Pi package",
+            Kind::Extension => "Pi extension",
             Kind::Mcp => "MCP server",
             Kind::Instructions => "instructions",
             Kind::Skill => "skill",
@@ -149,6 +153,8 @@ enum Limit {
     Free,
     /// Its text was here before the setup, which may mark it but not take it away.
     Mark,
+    /// Something else on this machine already does it.
+    Spare,
     /// Nothing may be done about it, whatever is asked.
     Locked,
 }
@@ -275,9 +281,12 @@ impl Setup {
     }
 }
 
+const LOCAL_MODEL_CHECKS: &str = "local-model-checks";
+
 enum Shipped<'a> {
     Value(Value),
     Package(String),
+    Extension,
     Server {
         definition: &'a Value,
         direct: bool,
@@ -313,9 +322,14 @@ pub fn plan(host: &Host, catalogue: &Catalogue, choices: &Choices) -> Result<Set
     let record = Record::read(host)?;
     let first_run = record.is_none();
     let record = record.unwrap_or_default();
-    let entries = collect(&profiles, catalogue, choices, &record)?;
+    let mut entries = collect(&profiles, catalogue, choices, &record)?;
 
     let mut planner = Planner::new(host, catalogue, choices, &record)?;
+    if planner.ailocal {
+        for entry in entries.iter_mut().filter(|e| e.kind == Kind::Extension) {
+            entry.chosen = false;
+        }
+    }
     for entry in &entries {
         planner.entry(entry)?;
     }
@@ -434,6 +448,9 @@ fn collect<'a>(
                 &package_name(source),
                 Shipped::Package(source.clone()),
             );
+        }
+        if profile.pi.local_model_checks {
+            add(Kind::Extension, LOCAL_MODEL_CHECKS, Shipped::Extension);
         }
         for preset in profile.mcp.iter().filter_map(|name| catalogue.preset(name)) {
             for (server, definition) in &preset.servers {
@@ -606,6 +623,9 @@ struct Planner<'a> {
     instructions_before: String,
     /// Whether sessions on this machine use pi-mcp-adapter once this is applied.
     uses_adapter: bool,
+    /// Whether ai-local has put its own version of the local model checks here. With both,
+    /// every check would run twice.
+    ailocal: bool,
     items: Vec<Item>,
     changes: Vec<Change>,
     commands: Vec<Command>,
@@ -647,6 +667,8 @@ impl<'a> Planner<'a> {
             instructions_before: instructions.clone(),
             instructions,
             uses_adapter,
+            ailocal: std::fs::symlink_metadata(host.agent_dir.join(paths::AILOCAL_PI_EXTENSION))
+                .is_ok(),
             items: Vec::new(),
             changes: Vec::new(),
             commands: Vec::new(),
@@ -662,6 +684,7 @@ impl<'a> Planner<'a> {
         match entry.kind {
             Kind::Setting | Kind::Adapter => self.setting(entry),
             Kind::Package => self.package(entry),
+            Kind::Extension => self.extension(entry)?,
             Kind::Mcp => self.server(entry),
             Kind::Instructions => self.instructions(entry)?,
             Kind::Skill => self.skill(entry)?,
@@ -685,13 +708,15 @@ impl<'a> Planner<'a> {
             (Act::Add, _) => "will be added",
             (Act::Update, _) => "will be updated",
             (Act::Remove, _) => "will be removed",
+            _ if item.limit == Limit::Spare && !declined => "not needed here",
             (Act::Keep, State::Edited) => "yours, so it is kept",
             (Act::Keep, State::Removed) => "you removed it, so it stays out",
             (Act::Keep, _) => "here, but not in this machine's profiles",
             (Act::None, _) if declined => "skipped on this machine",
             (Act::None, _) => "in place",
         };
-        if item.chosen || declined || item.state != State::Missing {
+        let spare = item.limit == Limit::Spare;
+        if item.chosen || declined || spare || item.state != State::Missing {
             self.items.push(item);
         }
     }
@@ -1199,6 +1224,68 @@ impl<'a> Planner<'a> {
             (_, Some(_)) => Limit::Mark,
             _ => Limit::Free,
         };
+        self.push(entry, item);
+        Ok(())
+    }
+
+    fn extension(&mut self, entry: &Entry<'_>) -> Result<()> {
+        let link = self.host.agent_dir.join(paths::PI_EXTENSION_LINK);
+        let source = self.catalogue.root.join(paths::PI_EXTENSION);
+        let installed = self.installed(entry).is_some();
+        let mut detail = None;
+        let mut limit = Limit::Free;
+        let found = match std::fs::symlink_metadata(&link) {
+            Err(_) => Found::Nothing,
+            Ok(meta) if !meta.file_type().is_symlink() => {
+                detail = Some("a file of that name is already here, so it is left alone".into());
+                limit = Limit::Locked;
+                Found::Other
+            }
+            Ok(_) => {
+                let target = std::fs::read_link(&link).map_err(|e| Error::io(&link, e))?;
+                let here = link.canonicalize().ok();
+                if here.is_some() && here == source.canonicalize().ok() {
+                    Found::Ours
+                } else if target.ends_with(paths::PI_EXTENSION) {
+                    Found::Former
+                } else {
+                    Found::Other
+                }
+            }
+        };
+        if self.ailocal && limit == Limit::Free {
+            limit = Limit::Spare;
+            detail = Some(
+                "already done by ai-local's own version, and both would run every check twice"
+                    .into(),
+            );
+        }
+        let (state, act) = decide(
+            entry.chosen,
+            found,
+            installed,
+            self.accepts(entry) && limit != Limit::Locked,
+        );
+        match act {
+            Act::Add | Act::Update => self.actions.push(Action::symlink(
+                &link,
+                source.to_string_lossy(),
+                self.host.tilde(&link),
+            )?),
+            Act::Remove => {
+                let summary = self.host.tilde(&link);
+                self.actions.push(Action::remove(&link, summary)?);
+            }
+            Act::None | Act::Keep => {}
+        }
+        let place = link.parent().map(|dir| self.host.tilde(dir));
+        self.change(entry, act, &place.unwrap_or_default());
+        let ours = entry.shipped.as_ref().map(|_| json!(true));
+        self.remember(entry, act, ours, vec![link]);
+        let mut item = self.item(entry, state, act);
+        item.detail = detail;
+        item.limit = limit;
+        item.ours = Some("local models run a project's checks before they push".into());
         self.push(entry, item);
         Ok(())
     }

@@ -37,6 +37,8 @@ pub struct Pi {
     pub direct: Vec<String>,
     /// Servers that start with every session, rather than when first used.
     pub eager: Vec<String>,
+    /// Link the extension that holds local models to a project's own checks.
+    pub local_model_checks: bool,
     /// Keys for Pi's `settings.json`.
     pub settings: Map<String, Value>,
     /// Top-level keys for pi-mcp-adapter's `mcp-adapter.json`.
@@ -105,6 +107,9 @@ fn check(profile: &Profile, catalogue: &Catalogue, path: &Path) -> Result<()> {
                 "{server} is not one of this profile's servers"
             )));
         }
+    }
+    if profile.pi.local_model_checks && !catalogue.root.join(crate::paths::PI_EXTENSION).is_file() {
+        return Err(bad(format!("no such file: {}", crate::paths::PI_EXTENSION)));
     }
     if profile.pi.settings.contains_key("packages") {
         return Err(bad("packages go in pi.packages, not pi.settings".into()));
