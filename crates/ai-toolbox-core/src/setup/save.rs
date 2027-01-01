@@ -547,7 +547,13 @@ fn private(host: &Host, key: &str, value: &Value) -> Option<String> {
                     "{key} holds a literal secret. Use a ${{VARIABLE}} instead"
                 ));
             }
-            private_text(host, text)
+            // Anybody's home, not only this one: configuration naming one works nowhere else.
+            let elsewhere = ["/Users/", "/home/"]
+                .iter()
+                .find(|home| text.contains(*home));
+            elsewhere
+                .map(|home| format!("{key} names a folder in {home}, which is only on one machine"))
+                .or_else(|| private_text(host, text))
         }
         _ => None,
     }

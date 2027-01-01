@@ -1,15 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import { Machine } from "./Machine";
 import { Project, useProject } from "./Project";
 import { ProjectList } from "./ProjectList";
 import { useLiveRefresh, useLoad } from "./hooks";
 
 export function App() {
   const [selected, setSelected] = useState<number | null>(initialSelection());
+  const [machineOpen, setMachineOpen] = useState(initialView() === "machine");
 
   const catalogue = useLoad(() => api.catalogue(), []);
   const projects = useLoad(() => api.projects(), []);
   const project = useProject(selected);
+  const setup = useLoad(() => api.setup(), []);
+
+  const openMachine = useCallback(() => {
+    setSelected(null);
+    setMachineOpen(true);
+  }, []);
+  const openProject = useCallback((id: number) => {
+    setMachineOpen(false);
+    setSelected(id);
+  }, []);
 
   // Reloading both is what makes a change in one place show up in the other: installing
   // a hook changes the project *and* its line in the list.
@@ -28,8 +40,10 @@ export function App() {
     const url = new URL(window.location.href);
     if (selected === null) url.searchParams.delete("project");
     else url.searchParams.set("project", String(selected));
+    if (machineOpen) url.searchParams.set("view", "machine");
+    else url.searchParams.delete("view");
     window.history.replaceState({}, "", url.toString());
-  }, [selected]);
+  }, [selected, machineOpen]);
 
   if (catalogue.error || projects.error) {
     return (
@@ -45,11 +59,16 @@ export function App() {
       <ProjectList
         summaries={projects.data ?? []}
         selected={selected}
-        onSelect={setSelected}
+        onSelect={openProject}
+        setup={setup.data}
+        machineOpen={machineOpen}
+        onMachine={openMachine}
         onScanned={projects.reload}
       />
 
-      {selected !== null && project.data && catalogue.data ? (
+      {machineOpen ? (
+        <Machine onChanged={setup.reload} />
+      ) : selected !== null && project.data && catalogue.data ? (
         <Project
           id={selected}
           detail={project.data}
@@ -97,4 +116,8 @@ function initialSelection(): number | null {
   const raw = new URLSearchParams(window.location.search).get("project");
   const id = raw === null ? Number.NaN : Number(raw);
   return Number.isInteger(id) ? id : null;
+}
+
+function initialView(): string | null {
+  return new URLSearchParams(window.location.search).get("view");
 }

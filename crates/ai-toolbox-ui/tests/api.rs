@@ -17,6 +17,8 @@ use ai_toolbox_ui::{ServeOptions, Server};
 mod mcp_refresh_tests;
 #[path = "support/mcp.rs"]
 mod mcp_tests;
+#[path = "support/setup.rs"]
+mod setup_tests;
 
 struct Board {
     addr: String,

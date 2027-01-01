@@ -206,6 +206,71 @@ export interface MachineInfo {
   bundle: { embedded: boolean; files: number };
 }
 
+export type SetupKind = "setting" | "package" | "adapter" | "mcp" | "instructions" | "skill";
+
+export type SetupAct = "none" | "add" | "update" | "remove" | "keep";
+
+/** What was decided for this machine, on top of what its files say. */
+export interface SetupChoices {
+  profiles: string[];
+  decline: string[];
+  accept: string[];
+}
+
+export interface SetupItem {
+  id: string;
+  kind: SetupKind;
+  name: string;
+  from: string[];
+  chosen: boolean;
+  state: "in-place" | "missing" | "outdated" | "edited" | "removed" | "leftover";
+  act: SetupAct;
+  status: string;
+  detail: string | null;
+  yours: string | null;
+  ours: string | null;
+  /** A program the server starts that is not on this machine. */
+  needs: string | null;
+  /** The other thing that could be done about it, and the choices that do it. */
+  toggle: { label: string; decline: boolean; accept: boolean } | null;
+}
+
+export interface MachineSetup {
+  /** Identifies these exact changes. Applying sends it back. */
+  id: string;
+  first_run: boolean;
+  profiles: { name: string; label: string; summary: string; chosen: boolean }[];
+  items: SetupItem[];
+  changes: { id: string; act: SetupAct; summary: string }[];
+  commands: { id: string; args: string[] }[];
+  warnings: string[];
+  after: string[];
+  blocked: string | null;
+  choices: SetupChoices;
+}
+
+export interface SetupApplied {
+  files: number;
+  stale: string[];
+  commands: { line: string; ok: boolean; output: string }[];
+  backup: string | null;
+}
+
+/** Something on this machine that the catalogue does not have, or has differently. */
+export interface SetupLocal {
+  id: string;
+  kind: SetupKind;
+  name: string;
+  replaces: string | null;
+  detail: string;
+  blocked: string | null;
+}
+
+export interface SetupSaved {
+  files: string[];
+  root: string;
+}
+
 export interface PlanAction {
   summary: string;
   path: string;

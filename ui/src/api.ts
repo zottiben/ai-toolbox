@@ -7,9 +7,14 @@ import type {
   Catalogue,
   Detail,
   MachineInfo,
+  MachineSetup,
   PlanView,
   Request,
   ScanResult,
+  SetupApplied,
+  SetupChoices,
+  SetupLocal,
+  SetupSaved,
   Summary,
   UpdateStatus,
   Updated,
@@ -18,9 +23,13 @@ import type {
 // The token arrives in the URL query, because a freshly opened tab has no other channel.
 // It is moved into a header for every call after that, so it stops appearing in the
 // address bar and in anything that logs a URL.
-const token = new URLSearchParams(window.location.search).get("t") ?? "";
+// Kept for this tab, because a reload starts again from an address that no longer has it.
+const TOKEN = "toolbox-token";
+const fresh = new URLSearchParams(window.location.search).get("t");
+if (fresh) window.sessionStorage.setItem(TOKEN, fresh);
+const token = fresh ?? window.sessionStorage.getItem(TOKEN) ?? "";
 
-if (token && window.history.replaceState) {
+if (fresh) {
   const clean = new URL(window.location.href);
   clean.searchParams.delete("t");
   window.history.replaceState({}, "", clean.toString());
@@ -75,6 +84,13 @@ export const api = {
   checkUpdate: () => call<UpdateStatus>("/update"),
   update: (tag: string) => post<Updated>("/update", { tag }),
   machine: () => call<MachineInfo>("/machine"),
+  setup: () => call<MachineSetup>("/setup"),
+  setupPlan: (choices: SetupChoices) => post<MachineSetup>("/setup/plan", choices),
+  setupApply: (id: string, choices: SetupChoices) =>
+    post<SetupApplied>("/setup/apply", { id, choices }),
+  setupLocal: () => call<SetupLocal[]>("/setup/local"),
+  setupSave: (ids: string[], profile: string) =>
+    post<SetupSaved>("/setup/save", { ids, profile }),
   catalogue: () => call<Catalogue>("/catalogue"),
   projects: () => call<Summary[]>("/projects"),
   project: (id: number) => call<Detail>(`/projects/${id}`),

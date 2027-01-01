@@ -958,6 +958,7 @@ fn nothing_private_or_local_to_one_machine_can_be_saved() {
             json!({"url": "https://x.test", "headers": {"Authorization": "Bearer a"}}),
         ),
         ("path", json!({"command": format!("{home}/bin/x")})),
+        ("other", json!({"command": "/Users/someone/bin/x"})),
         (
             "fine",
             json!({"command": "x", "env": {"A_TOKEN": "${A_TOKEN}"}}),
